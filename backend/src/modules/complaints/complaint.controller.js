@@ -274,7 +274,7 @@ export const updateComplaintStatus = async (req, res) => {
     const complaint = await Complaint.findOneAndUpdate(
       buildTenantFilter(req, { _id: id }),
       { status },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!complaint) {
@@ -335,7 +335,7 @@ export const updateComplaintPriority = async (req, res) => {
     const complaint = await Complaint.findOneAndUpdate(
       buildTenantFilter(req, { _id: id }),
       { priority },
-      { new: true, runValidators: true }
+      { returnDocument: "after", runValidators: true }
     );
 
     if (!complaint) {
