@@ -3,6 +3,7 @@ import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
 import authRoutes from "./modules/auth/auth.routes.js";
+import complaintRoutes from "./modules/complaints/complaint.routes.js";
 
 const app = express();
 
@@ -19,6 +20,7 @@ app.use(cookieParser());
 
 // Authentication Routes
 app.use("/api/auth", authRoutes);
+app.use("/api/complaints", complaintRoutes);
 
 
 app.get("/api/health", (req, res) => {

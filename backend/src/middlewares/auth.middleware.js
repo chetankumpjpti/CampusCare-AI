@@ -1,7 +1,7 @@
-
 import { verifyToken } from "../modules/auth/jwt.utils.js";
+import User from "../modules/users/user.model.js";
 
-export const authenticateUser = (req, res, next) => {
+export const authenticateUser = async (req, res, next) => {
   try {
     // Read JWT from HTTP-only cookie
     const token = req.cookies?.token;
@@ -16,14 +16,30 @@ export const authenticateUser = (req, res, next) => {
     // Verify JWT
     const decoded = verifyToken(token);
 
-    // Attach authenticated user information
+    // Fetch latest user information from database
+    const user = await User.findById(decoded.userId)
+      .select("name email role collegeId departmentId status");
+
+    // Check whether account exists and is active
+    if (!user || user.status !== "active") {
+      return res.status(401).json({
+        success: false,
+        message: "User not found or account inactive.",
+      });
+    }
+
+    // Attach latest database information
     req.user = {
-      userId: decoded.userId,
-      role: decoded.role,
-      collegeId: decoded.collegeId,
+      userId: user._id,
+      name: user.name,
+      email: user.email,
+      role: user.role,
+      collegeId: user.collegeId,
+      departmentId: user.departmentId,
     };
 
     next();
+
   } catch (error) {
     return res.status(401).json({
       success: false,

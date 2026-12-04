@@ -14,6 +14,8 @@ import {
 
 import { authenticateUser } from "../../middlewares/auth.middleware.js";
 
+import { authorizeRoles } from "../../middlewares/role.middleware.js";
+
 const router = express.Router();
 
 // Public Routes
@@ -22,6 +24,7 @@ router.post("/login", loginUser);
 
 // Protected Routes
 router.get("/me", authenticateUser, getCurrentUser);
+
 
 // Generate CSRF Token
 router.get(

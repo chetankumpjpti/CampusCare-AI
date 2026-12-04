@@ -1,0 +1,469 @@
+
+import Complaint from "./complaint.model.js";
+import { buildTenantFilter } from "../../utils/tenant.utils.js";
+import mongoose from "mongoose";
+
+// Create Complaint
+export const createComplaint = async (req, res) => {
+  try {
+    const { title, description, category } = req.body;
+
+    if (!title || !description || !category) {
+      return res.status(400).json({
+        success: false,
+        message: "Title, description and category are required",
+      });
+    }
+
+    const complaint = await Complaint.create({
+      title,
+      description,
+      category,
+      studentId: req.user.userId,
+      collegeId: req.tenantId,
+      departmentId: req.user.departmentId || null,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Complaint submitted successfully",
+      complaint,
+    });
+
+  } catch (error) {
+    console.error("Create Complaint Error:", error.message);
+
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        success: false,
+        message: error.message,
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+// Get My Complaints
+export const getMyComplaints = async (req, res) => {
+  try {
+    const complaints = await Complaint.find(
+      buildTenantFilter(req, {
+        studentId: req.user.userId,
+      })
+    ).sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: complaints.length,
+      complaints,
+    });
+
+  } catch (error) {
+    console.error("Get My Complaints Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+
+// Get Complaint Details
+export const getComplaintById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Validate Complaint ID
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID",
+      });
+    }
+
+    // Find complaint with tenant and student security
+    const complaint = await Complaint.findOne(
+      buildTenantFilter(req, {
+        _id: id,
+        studentId: req.user.userId,
+      })
+    );
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      complaint,
+    });
+
+  } catch (error) {
+    console.error("Get Complaint Details Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+
+
+ 
+// Admin - Get All Complaints with Filters and Pagination
+export const getAllComplaints = async (req, res) => {
+  try {
+    const { status, priority, category } = req.query;
+
+    // Pagination values
+    const page = Number(req.query.page) || 1;
+    const limit = Number(req.query.limit) || 10;
+
+    // Validate Pagination
+    if (
+      !Number.isInteger(page) ||
+      !Number.isInteger(limit) ||
+      page < 1 ||
+      limit < 1 ||
+      limit > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid page or limit value",
+      });
+    }
+
+    // Allowed Filters
+    const allowedStatuses = [
+      "pending",
+      "in_progress",
+      "resolved",
+      "rejected",
+    ];
+
+    const allowedPriorities = [
+      "low",
+      "medium",
+      "high",
+      "urgent",
+    ];
+
+    const allowedCategories = [
+      "classroom",
+      "hostel",
+      "library",
+      "washroom",
+      "electricity",
+      "water",
+      "other",
+    ];
+
+    // Validate Filters
+    if (status && !allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint status",
+      });
+    }
+
+    if (priority && !allowedPriorities.includes(priority)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint priority",
+      });
+    }
+
+    if (category && !allowedCategories.includes(category)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint category",
+      });
+    }
+
+    // Build Filters
+    const filters = {};
+
+    if (status) filters.status = status;
+    if (priority) filters.priority = priority;
+    if (category) filters.category = category;
+
+    const tenantFilter = buildTenantFilter(req, filters);
+
+    // Pagination Calculation
+    const skip = (page - 1) * limit;
+
+    // Fetch Complaints and Total Count
+    const [complaints, totalComplaints] = await Promise.all([
+      Complaint.find(tenantFilter)
+        .populate("studentId", "name email")
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+
+      Complaint.countDocuments(tenantFilter),
+    ]);
+
+    const totalPages = Math.ceil(totalComplaints / limit);
+
+    return res.status(200).json({
+      success: true,
+      pagination: {
+        totalComplaints,
+        totalPages,
+        currentPage: page,
+        limit,
+        hasNextPage: page < totalPages,
+        hasPreviousPage: page > 1,
+      },
+      count: complaints.length,
+      complaints,
+    });
+
+  } catch (error) {
+    console.error("Get All Complaints Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+
+
+
+// Admin - Update Complaint Status
+export const updateComplaintStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    // Validate Complaint ID
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID",
+      });
+    }
+
+    // Validate Status
+    const allowedStatuses = [
+      "pending",
+      "in_progress",
+      "resolved",
+      "rejected",
+    ];
+
+    if (!allowedStatuses.includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint status",
+      });
+    }
+
+    // Update only within Admin's college
+    const complaint = await Complaint.findOneAndUpdate(
+      buildTenantFilter(req, { _id: id }),
+      { status },
+      { new: true, runValidators: true }
+    );
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Complaint status updated successfully",
+      complaint,
+    });
+
+  } catch (error) {
+    console.error("Update Complaint Status Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+
+
+ // Admin - Update Complaint Priority
+export const updateComplaintPriority = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { priority } = req.body;
+
+    // Validate Complaint ID
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID",
+      });
+    }
+
+    // Validate Priority
+    const allowedPriorities = [
+      "low",
+      "medium",
+      "high",
+      "urgent",
+    ];
+
+    if (!allowedPriorities.includes(priority)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint priority",
+      });
+    }
+
+    // Update only within Admin's college
+    const complaint = await Complaint.findOneAndUpdate(
+      buildTenantFilter(req, { _id: id }),
+      { priority },
+      { new: true, runValidators: true }
+    );
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Complaint priority updated successfully",
+      complaint,
+    });
+
+  } catch (error) {
+    console.error("Update Complaint Priority Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+
+// Admin - Get Complaint Details
+export const getAdminComplaintById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Validate Complaint ID
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID",
+      });
+    }
+
+    // Find complaint within Admin's college
+    const complaint = await Complaint.findOne(
+      buildTenantFilter(req, { _id: id })
+    )
+      .populate("studentId", "name email")
+      .populate("departmentId", "name");
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      complaint,
+    });
+
+  } catch (error) {
+    console.error("Admin Complaint Details Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
+
+
+// Admin - Get Complaint Statistics
+export const getComplaintStats = async (req, res) => {
+  try {
+    const tenantFilter = buildTenantFilter(req);
+
+    const [
+      totalComplaints,
+      pending,
+      inProgress,
+      resolved,
+      rejected,
+      urgent,
+    ] = await Promise.all([
+      Complaint.countDocuments(tenantFilter),
+
+      Complaint.countDocuments({
+        ...tenantFilter,
+        status: "pending",
+      }),
+
+      Complaint.countDocuments({
+        ...tenantFilter,
+        status: "in_progress",
+      }),
+
+      Complaint.countDocuments({
+        ...tenantFilter,
+        status: "resolved",
+      }),
+
+      Complaint.countDocuments({
+        ...tenantFilter,
+        status: "rejected",
+      }),
+
+      Complaint.countDocuments({
+        ...tenantFilter,
+        priority: "urgent",
+      }),
+    ]);
+
+    return res.status(200).json({
+      success: true,
+      stats: {
+        totalComplaints,
+        pending,
+        inProgress,
+        resolved,
+        rejected,
+        urgent,
+      },
+    });
+
+  } catch (error) {
+    console.error("Complaint Stats Error:", error.message);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error",
+    });
+  }
+};
