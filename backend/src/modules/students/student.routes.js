@@ -2,17 +2,26 @@ import express from "express";
 
 import { authenticateUser } from "../../middlewares/auth.middleware.js";
 import { authorizeRoles } from "../../middlewares/role.middleware.js";
+import { doubleCsrfProtection } from "../../middlewares/csrf.middleware.js";
 
-import { getAllStudents } from "./student.controller.js";
+import {
+  getAllStudents,
+  getStudentById,
+  updateStudent,
+} from "./student.controller.js";
 
 const router = express.Router();
 
-// Get all students of logged-in college
-router.get(
-  "/",
-  authenticateUser,
-  authorizeRoles("college_admin"),
-  getAllStudents
-);
+router.use(authenticateUser);
+router.use(authorizeRoles("college_admin"));
+
+// Get all students
+router.get("/", getAllStudents);
+
+// Get single student
+router.get("/:id", getStudentById);
+
+// Update student with CSRF protection
+router.patch("/:id", doubleCsrfProtection, updateStudent);
 
 export default router;

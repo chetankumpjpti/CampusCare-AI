@@ -1,5 +1,8 @@
+import mongoose from "mongoose";
 import User from "../users/user.model.js";
+import Department from "../departments/department.model.js";
 
+// Get All Students
 export const getAllStudents = async (req, res) => {
   try {
     const {
@@ -10,17 +13,14 @@ export const getAllStudents = async (req, res) => {
       limit = 10,
     } = req.query;
 
-    // Pagination validation
     const currentPage = Math.max(1, parseInt(page) || 1);
     const pageLimit = Math.min(100, Math.max(1, parseInt(limit) || 10));
 
-    // College tenant security
     const filter = {
       collegeId: req.user.collegeId,
       role: "student",
     };
 
-    // Search by name or email
     if (search.trim()) {
       filter.$or = [
         { name: { $regex: search.trim(), $options: "i" } },
@@ -28,12 +28,10 @@ export const getAllStudents = async (req, res) => {
       ];
     }
 
-    // Department filter
     if (department) {
       filter.departmentId = department;
     }
 
-    // Account status filter
     if (["active", "inactive", "suspended"].includes(status)) {
       filter.status = status;
     }
@@ -66,6 +64,177 @@ export const getAllStudents = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to fetch students.",
+    });
+  }
+};
+
+// Get Student Details
+export const getStudentById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid student ID.",
+      });
+    }
+
+    const student = await User.findOne({
+      _id: id,
+      collegeId: req.user.collegeId,
+      role: "student",
+    })
+      .select("name email departmentId status isEmailVerified createdAt")
+      .populate("departmentId", "name code");
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      student,
+    });
+  } catch (error) {
+    console.error("Get Student Details Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch student details.",
+    });
+  }
+};
+
+// Update Student
+export const updateStudent = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, email, departmentId, status } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid student ID.",
+      });
+    }
+
+    const student = await User.findOne({
+      _id: id,
+      collegeId: req.user.collegeId,
+      role: "student",
+    });
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student not found.",
+      });
+    }
+
+    // Validate name
+    if (name !== undefined) {
+      if (typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Student name is required.",
+        });
+      }
+
+      student.name = name.trim();
+    }
+
+    // Validate email
+    if (email !== undefined) {
+      if (
+        typeof email !== "string" ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid email address.",
+        });
+      }
+
+      const normalizedEmail = email.trim().toLowerCase();
+
+      const existingUser = await User.findOne({
+        email: normalizedEmail,
+        _id: { $ne: id },
+      });
+
+      if (existingUser) {
+        return res.status(409).json({
+          success: false,
+          message: "This email is already registered.",
+        });
+      }
+
+      student.email = normalizedEmail;
+    }
+
+    // Validate department
+    if (departmentId !== undefined) {
+      if (departmentId === null || departmentId === "") {
+        student.departmentId = null;
+      } else {
+        if (!mongoose.Types.ObjectId.isValid(departmentId)) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid department ID.",
+          });
+        }
+
+        const department = await Department.findOne({
+          _id: departmentId,
+          collegeId: req.user.collegeId,
+        });
+
+        if (!department) {
+          return res.status(404).json({
+            success: false,
+            message: "Department not found in your college.",
+          });
+        }
+
+        student.departmentId = department._id;
+      }
+    }
+
+    // Validate account status
+    if (status !== undefined) {
+      const allowedStatuses = ["active", "inactive", "suspended"];
+
+      if (!allowedStatuses.includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid student account status.",
+        });
+      }
+
+      student.status = status;
+    }
+
+    await student.save();
+
+    const updatedStudent = await User.findById(student._id)
+      .select("name email departmentId status isEmailVerified createdAt")
+      .populate("departmentId", "name code");
+
+    return res.status(200).json({
+      success: true,
+      message: "Student updated successfully.",
+      student: updatedStudent,
+    });
+  } catch (error) {
+    console.error("Update Student Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update student.",
     });
   }
 };

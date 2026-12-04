@@ -1,6 +1,7 @@
+
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 
@@ -24,10 +25,12 @@ import {
   UserX,
   Filter,
   Download,
+  Eye,
 } from "lucide-react";
 
 import api from "@/lib/api";
 import { studentService } from "@/services/studentService";
+import { departmentService } from "@/services/departmentService";
 
 export default function AdminStudentsPage() {
   const router = useRouter();
@@ -39,6 +42,9 @@ export default function AdminStudentsPage() {
   const [searchInput, setSearchInput] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
+
+  const [departmentFilter, setDepartmentFilter] = useState("");
+  const [departments, setDepartments] = useState([]);
 
   const [page, setPage] = useState(1);
 
@@ -75,7 +81,21 @@ export default function AdminStudentsPage() {
     verifyAdmin();
   }, [router]);
 
-  // Search debounce
+  // Fetch Departments
+  useEffect(() => {
+    const fetchDepartments = async () => {
+      try {
+        const response = await departmentService.getAllDepartments();
+        setDepartments(response.departments || []);
+      } catch (error) {
+        console.error("Departments loading error:", error);
+      }
+    };
+
+    fetchDepartments();
+  }, []);
+
+  // Search Debounce
   useEffect(() => {
     const timer = setTimeout(() => {
       setSearch(searchInput.trim());
@@ -86,11 +106,7 @@ export default function AdminStudentsPage() {
   }, [searchInput]);
 
   // Fetch Students
-  useEffect(() => {
-    fetchStudents();
-  }, [page, search, statusFilter]);
-
-  const fetchStudents = async () => {
+  const fetchStudents = useCallback(async () => {
     try {
       setLoading(true);
 
@@ -99,6 +115,7 @@ export default function AdminStudentsPage() {
         limit: 10,
         search: search || undefined,
         status: statusFilter || undefined,
+        department: departmentFilter || undefined,
       });
 
       setStudents(response.students || []);
@@ -142,7 +159,12 @@ export default function AdminStudentsPage() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, search, statusFilter, departmentFilter, router]);
+
+  // Fetch Whenever Filters or Page Change
+  useEffect(() => {
+    fetchStudents();
+  }, [fetchStudents]);
 
   // Logout
   const handleLogout = async () => {
@@ -170,7 +192,7 @@ export default function AdminStudentsPage() {
     }
   };
 
-  // Format date
+  // Format Date
   const formatDate = (date) => {
     if (!date) return "N/A";
 
@@ -181,7 +203,7 @@ export default function AdminStudentsPage() {
     });
   };
 
-  // Student initials
+  // Student Initials
   const getInitials = (name) => {
     if (!name) return "ST";
 
@@ -194,7 +216,7 @@ export default function AdminStudentsPage() {
       .toUpperCase();
   };
 
-  // Status styles
+  // Status Styles
   const getStatusStyle = (status) => {
     switch (status) {
       case "active":
@@ -211,21 +233,28 @@ export default function AdminStudentsPage() {
     }
   };
 
+  // Format Status
   const formatStatus = (status) => {
     if (!status) return "Unknown";
 
     return status.charAt(0).toUpperCase() + status.slice(1);
   };
 
-  // Clear filters
+  // Open Student Profile
+  const handleViewStudent = (studentId) => {
+    router.push(`/admin/students/${studentId}`);
+  };
+
+  // Clear All Filters
   const clearFilters = () => {
     setSearchInput("");
     setSearch("");
     setStatusFilter("");
+    setDepartmentFilter("");
     setPage(1);
   };
 
-  // Export current page students
+  // Export Current Page Students
   const exportStudents = () => {
     if (students.length === 0) {
       Swal.fire({
@@ -254,16 +283,10 @@ export default function AdminStudentsPage() {
       formatDate(student.createdAt),
     ]);
 
-    const csvContent = [
-      headers,
-      ...rows,
-    ]
+    const csvContent = [headers, ...rows]
       .map((row) =>
         row
-          .map(
-            (value) =>
-              `"${String(value ?? "").replace(/"/g, '""')}"`
-          )
+          .map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`)
           .join(",")
       )
       .join("\n");
@@ -282,6 +305,7 @@ export default function AdminStudentsPage() {
     URL.revokeObjectURL(url);
   };
 
+  // Statistics
   const activeStudents = students.filter(
     (student) => student.status === "active"
   ).length;
@@ -323,7 +347,6 @@ export default function AdminStudentsPage() {
 
   return (
     <div className="min-h-screen bg-slate-50">
-
       {/* Mobile Overlay */}
       {mobileMenu && (
         <div
@@ -346,12 +369,8 @@ export default function AdminStudentsPage() {
             </div>
 
             <div>
-              <h1 className="font-bold text-slate-900">
-                CampusCare AI
-              </h1>
-              <p className="text-xs text-slate-400">
-                Admin Portal
-              </p>
+              <h1 className="font-bold text-slate-900">CampusCare AI</h1>
+              <p className="text-xs text-slate-400">Admin Portal</p>
             </div>
           </div>
 
@@ -405,7 +424,6 @@ export default function AdminStudentsPage() {
 
       {/* Main Content */}
       <div className="lg:pl-64">
-
         {/* Topbar */}
         <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur-md sm:px-8">
           <div className="flex items-center gap-3">
@@ -447,7 +465,6 @@ export default function AdminStudentsPage() {
         </header>
 
         <main className="mx-auto max-w-7xl p-5 sm:p-8">
-
           {/* Page Heading */}
           <div className="mb-7 flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
@@ -509,20 +526,18 @@ export default function AdminStudentsPage() {
 
           {/* Students Table */}
           <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-
             {/* Search and Filters */}
             <div className="flex flex-col gap-4 border-b border-slate-100 p-5 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <h3 className="font-bold text-slate-900">
-                  Student Records
-                </h3>
+                <h3 className="font-bold text-slate-900">Student Records</h3>
 
                 <p className="mt-1 text-xs text-slate-400">
                   {pagination.totalStudents} total students
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                {/* Search */}
                 <div className="relative">
                   <Search
                     size={17}
@@ -538,6 +553,7 @@ export default function AdminStudentsPage() {
                   />
                 </div>
 
+                {/* Status Filter */}
                 <select
                   value={statusFilter}
                   onChange={(e) => {
@@ -550,6 +566,24 @@ export default function AdminStudentsPage() {
                   <option value="active">Active</option>
                   <option value="inactive">Inactive</option>
                   <option value="suspended">Suspended</option>
+                </select>
+
+                {/* Department Filter */}
+                <select
+                  value={departmentFilter}
+                  onChange={(e) => {
+                    setDepartmentFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="rounded-xl border border-slate-200 px-3 py-2.5 text-sm text-slate-600 outline-none focus:border-indigo-400"
+                >
+                  <option value="">All Departments</option>
+
+                  {departments.map((department) => (
+                    <option key={department._id} value={department._id}>
+                      {department.name}
+                    </option>
+                  ))}
                 </select>
               </div>
             </div>
@@ -564,13 +598,14 @@ export default function AdminStudentsPage() {
                     <th className="px-6 py-4">Status</th>
                     <th className="px-6 py-4">Email Verification</th>
                     <th className="px-6 py-4">Joined Date</th>
+                    <th className="px-6 py-4">Actions</th>
                   </tr>
                 </thead>
 
                 <tbody className="divide-y divide-slate-100">
                   {loading ? (
                     <tr>
-                      <td colSpan="5" className="py-16 text-center">
+                      <td colSpan="6" className="py-16 text-center">
                         <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
 
                         <p className="mt-3 text-sm text-slate-400">
@@ -581,7 +616,7 @@ export default function AdminStudentsPage() {
                   ) : students.length === 0 ? (
                     <tr>
                       <td
-                        colSpan="5"
+                        colSpan="6"
                         className="py-16 text-center text-sm text-slate-400"
                       >
                         No students found.
@@ -659,6 +694,17 @@ export default function AdminStudentsPage() {
                             {formatDate(student.createdAt)}
                           </span>
                         </td>
+
+                        {/* Actions */}
+                        <td className="px-6 py-5">
+                          <button
+                            onClick={() => handleViewStudent(student._id)}
+                            className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-700 transition hover:bg-indigo-100"
+                          >
+                            <Eye size={15} />
+                            View Details
+                          </button>
+                        </td>
                       </tr>
                     ))
                   )}
@@ -700,9 +746,7 @@ export default function AdminStudentsPage() {
 
                     <div className="mt-4 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
                       <div>
-                        <p className="text-xs text-slate-400">
-                          Department
-                        </p>
+                        <p className="text-xs text-slate-400">Department</p>
 
                         <p className="mt-1 text-sm font-semibold text-slate-700">
                           {student.departmentId?.name || "Not Assigned"}
@@ -710,9 +754,7 @@ export default function AdminStudentsPage() {
                       </div>
 
                       <div>
-                        <p className="text-xs text-slate-400">
-                          Account Status
-                        </p>
+                        <p className="text-xs text-slate-400">Account Status</p>
 
                         <span
                           className={`mt-1 inline-flex rounded-full px-2.5 py-1 text-xs font-bold ${getStatusStyle(
@@ -751,6 +793,15 @@ export default function AdminStudentsPage() {
                         </p>
                       </div>
                     </div>
+
+                    {/* Mobile View Details Button */}
+                    <button
+                      onClick={() => handleViewStudent(student._id)}
+                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-700"
+                    >
+                      <Eye size={16} />
+                      View Student Profile
+                    </button>
                   </div>
                 ))
               )}
@@ -777,9 +828,7 @@ export default function AdminStudentsPage() {
                 </button>
 
                 <button
-                  disabled={
-                    page >= (pagination.totalPages || 1) || loading
-                  }
+                  disabled={page >= (pagination.totalPages || 1) || loading}
                   onClick={() => setPage((prev) => prev + 1)}
                   className="flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 disabled:cursor-not-allowed disabled:opacity-40"
                 >
