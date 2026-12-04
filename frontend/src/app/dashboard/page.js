@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -21,6 +20,7 @@ import {
 } from "lucide-react";
 
 import api from "@/lib/api";
+import { complaintService } from "@/services/complaintService";
 
 export default function StudentDashboard() {
   const router = useRouter();
@@ -28,26 +28,41 @@ export default function StudentDashboard() {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [mobileMenu, setMobileMenu] = useState(false);
+  const [complaints, setComplaints] = useState([]);
+  const [complaintsLoading, setComplaintsLoading] = useState(true);
 
   useEffect(() => {
-    const fetchUser = async () => {
+    const fetchDashboardData = async () => {
       try {
-        const response = await api.get("/auth/me");
+        const userResponse = await api.get("/auth/me");
 
-        setUser(
-          response.data.user ||
-          response.data.data?.user ||
-          response.data.data ||
-          response.data
-        );
+        const currentUser =
+          userResponse.data.user ||
+          userResponse.data.data?.user ||
+          userResponse.data.data ||
+          userResponse.data;
+
+        setUser(currentUser);
+
+        try {
+          const complaintResponse = await complaintService.getMyComplaints();
+
+          setComplaints(complaintResponse.complaints || []);
+        } catch (error) {
+          console.error("Complaints fetch error:", error);
+          setComplaints([]);
+        } finally {
+          setComplaintsLoading(false);
+        }
       } catch (error) {
+        console.error("Dashboard authentication error:", error);
         router.replace("/");
       } finally {
         setLoading(false);
       }
     };
 
-    fetchUser();
+    fetchDashboardData();
   }, [router]);
 
   const showComingSoon = () => {
@@ -79,37 +94,57 @@ export default function StudentDashboard() {
   const stats = [
     {
       title: "Total Complaints",
-      value: "0",
+      value: complaints.length,
       detail: "All submitted complaints",
       icon: ClipboardList,
       color: "bg-blue-50 text-blue-600",
     },
     {
       title: "Pending",
-      value: "0",
+      value: complaints.filter((c) => c.status === "pending").length,
       detail: "Waiting for review",
       icon: Clock,
       color: "bg-amber-50 text-amber-600",
     },
     {
       title: "In Progress",
-      value: "0",
+      value: complaints.filter((c) => c.status === "in_progress").length,
       detail: "Currently being handled",
       icon: AlertCircle,
       color: "bg-violet-50 text-violet-600",
     },
     {
       title: "Resolved",
-      value: "0",
+      value: complaints.filter((c) => c.status === "resolved").length,
       detail: "Successfully completed",
       icon: CheckCircle2,
       color: "bg-emerald-50 text-emerald-600",
     },
   ];
 
+  const getStatusStyle = (status) => {
+    switch (status) {
+      case "resolved":
+        return "bg-emerald-50 text-emerald-700";
+      case "in_progress":
+        return "bg-violet-50 text-violet-700";
+      case "rejected":
+        return "bg-red-50 text-red-700";
+      default:
+        return "bg-amber-50 text-amber-700";
+    }
+  };
+
+  const formatStatus = (status) => {
+    return status?.replace("_", " ") || "Pending";
+  };
+
+  const formatCategory = (category) => {
+    return category?.replace("_", " ") || "Other";
+  };
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">
-
       {/* Mobile Overlay */}
       {mobileMenu && (
         <div
@@ -129,6 +164,7 @@ export default function StudentDashboard() {
             <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-700 text-white">
               <GraduationCap size={23} />
             </div>
+
             <div>
               <h1 className="text-lg font-bold tracking-tight text-slate-900">
                 CampusCare
@@ -158,7 +194,7 @@ export default function StudentDashboard() {
           </button>
 
           <button
-            onClick={showComingSoon}
+           onClick={() => router.push("/dashboard/my-complaints")}
             className="mt-2 flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
           >
             <ClipboardList size={19} />
@@ -166,7 +202,7 @@ export default function StudentDashboard() {
           </button>
 
           <button
-            onClick={showComingSoon}
+            onClick={() => router.push("/dashboard/submit-complaint")}
             className="mt-2 flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium text-slate-600 transition hover:bg-slate-50"
           >
             <PlusCircle size={19} />
@@ -179,6 +215,7 @@ export default function StudentDashboard() {
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">
               {firstName.charAt(0).toUpperCase()}
             </div>
+
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-slate-800">
                 {user.name}
@@ -191,7 +228,6 @@ export default function StudentDashboard() {
 
       {/* Main Content */}
       <main className="min-h-screen lg:ml-64">
-
         {/* Topbar */}
         <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur-md sm:px-8">
           <div className="flex items-center gap-3">
@@ -206,15 +242,13 @@ export default function StudentDashboard() {
               <p className="text-xs font-medium text-slate-400">
                 Student Portal / Overview
               </p>
-              <h2 className="text-lg font-bold text-slate-900">
-                Dashboard
-              </h2>
+              <h2 className="text-lg font-bold text-slate-900">Dashboard</h2>
             </div>
           </div>
 
           <div className="flex items-center gap-3">
             <button
-              onClick={showComingSoon}
+              onClick={() => router.push("/dashboard/my-complaints")}
               className="relative rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50"
             >
               <Bell size={19} />
@@ -225,6 +259,7 @@ export default function StudentDashboard() {
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-blue-700">
                 <UserRound size={19} />
               </div>
+
               <div>
                 <p className="text-sm font-semibold text-slate-800">
                   {user.name}
@@ -237,7 +272,6 @@ export default function StudentDashboard() {
 
         {/* Dashboard Body */}
         <div className="mx-auto max-w-7xl p-5 sm:p-8">
-
           {/* Welcome Section */}
           <section className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-blue-800 to-indigo-700 p-6 text-white shadow-lg shadow-blue-900/10 sm:p-8">
             <div className="relative z-10 max-w-xl">
@@ -250,12 +284,12 @@ export default function StudentDashboard() {
               </h1>
 
               <p className="mt-3 text-sm leading-6 text-blue-100">
-                Your voice matters. Submit campus-related complaints,
-                track their progress, and help us make your campus better.
+                Your voice matters. Submit campus-related complaints, track
+                their progress, and help us make your campus better.
               </p>
 
               <button
-                onClick={showComingSoon}
+                onClick={() => router.push("/dashboard/submit-complaint")}
                 className="mt-6 inline-flex items-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-bold text-blue-800 shadow-sm transition hover:bg-blue-50"
               >
                 <PlusCircle size={18} />
@@ -292,18 +326,19 @@ export default function StudentDashboard() {
                       <div className={`rounded-xl p-3 ${item.color}`}>
                         <Icon size={21} />
                       </div>
+
                       <ArrowUpRight size={18} className="text-slate-300" />
                     </div>
 
                     <p className="mt-5 text-sm font-medium text-slate-500">
                       {item.title}
                     </p>
+
                     <h3 className="mt-1 text-3xl font-bold text-slate-900">
-                      {item.value}
+                      {complaintsLoading ? "—" : item.value}
                     </h3>
-                    <p className="mt-2 text-xs text-slate-400">
-                      {item.detail}
-                    </p>
+
+                    <p className="mt-2 text-xs text-slate-400">{item.detail}</p>
                   </div>
                 );
               })}
@@ -314,42 +349,73 @@ export default function StudentDashboard() {
           <section className="mt-8 rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 p-5 sm:px-6">
               <div>
-                <h2 className="font-bold text-slate-900">
-                  Recent Complaints
-                </h2>
+                <h2 className="font-bold text-slate-900">Recent Complaints</h2>
                 <p className="mt-1 text-xs text-slate-500">
                   Your latest complaint activity
                 </p>
               </div>
 
               <button
-                onClick={showComingSoon}
+                onClick={() => router.push("/dashboard/my-complaints")}
                 className="text-sm font-semibold text-blue-700 hover:text-blue-900"
               >
                 View All
               </button>
             </div>
 
-            <div className="flex flex-col items-center px-5 py-12 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
-                <FileText size={29} />
-              </div>
+            <div className="divide-y divide-slate-100">
+              {complaintsLoading ? (
+                <div className="py-12 text-center text-sm text-slate-500">
+                  Loading complaints...
+                </div>
+              ) : complaints.length === 0 ? (
+                <div className="flex flex-col items-center px-5 py-12 text-center">
+                  <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-blue-50 text-blue-600">
+                    <FileText size={29} />
+                  </div>
 
-              <h3 className="mt-5 font-bold text-slate-800">
-                No complaints yet
-              </h3>
+                  <h3 className="mt-5 font-bold text-slate-800">
+                    No complaints yet
+                  </h3>
 
-              <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
-                You haven't submitted any complaints. If you face an issue
-                on campus, let us know.
-              </p>
+                  <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">
+                    You haven't submitted any complaints. If you face an issue
+                    on campus, let us know.
+                  </p>
 
-              <button
-                onClick={showComingSoon}
-                className="mt-5 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
-              >
-                Submit Your First Complaint
-              </button>
+                  <button
+                    onClick={() => router.push("/dashboard/submit-complaint")}
+                    className="mt-5 rounded-xl bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-800"
+                  >
+                    Submit Your First Complaint
+                  </button>
+                </div>
+              ) : (
+                complaints.slice(0, 5).map((complaint) => (
+                  <div
+                    key={complaint._id}
+                    className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 transition hover:bg-slate-50 sm:px-6"
+                  >
+                    <div className="min-w-0">
+                      <h3 className="truncate text-sm font-semibold text-slate-800">
+                        {complaint.title}
+                      </h3>
+
+                      <p className="mt-1 text-xs capitalize text-slate-500">
+                        {formatCategory(complaint.category)}
+                      </p>
+                    </div>
+
+                    <span
+                      className={`rounded-full px-3 py-1 text-xs font-semibold capitalize ${getStatusStyle(
+                        complaint.status,
+                      )}`}
+                    >
+                      {formatStatus(complaint.status)}
+                    </span>
+                  </div>
+                ))
+              )}
             </div>
           </section>
 

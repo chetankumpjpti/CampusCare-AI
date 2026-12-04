@@ -2,8 +2,10 @@ import express from "express";
 import cors from "cors";
 import helmet from "helmet";
 import cookieParser from "cookie-parser";
+
 import authRoutes from "./modules/auth/auth.routes.js";
 import complaintRoutes from "./modules/complaints/complaint.routes.js";
+import studentRoutes from "./modules/students/student.routes.js";
 
 const app = express();
 
@@ -20,8 +22,12 @@ app.use(cookieParser());
 
 // Authentication Routes
 app.use("/api/auth", authRoutes);
+
+// Complaint Routes
 app.use("/api/complaints", complaintRoutes);
 
+// Student Management Routes
+app.use("/api/students", studentRoutes);
 
 app.get("/api/health", (req, res) => {
   res.status(200).json({
