@@ -1,9 +1,16 @@
+
 import express from "express";
 
 import { authenticateUser } from "../../middlewares/auth.middleware.js";
 import { authorizeRoles } from "../../middlewares/role.middleware.js";
+import { doubleCsrfProtection } from "../../middlewares/csrf.middleware.js";
 
-import { getAllDepartments } from "./department.controller.js";
+import {
+  createDepartment,
+  getAllDepartments,
+  updateDepartment,
+  updateDepartmentStatus,
+} from "./department.controller.js";
 
 const router = express.Router();
 
@@ -11,5 +18,11 @@ router.use(authenticateUser);
 router.use(authorizeRoles("college_admin"));
 
 router.get("/", getAllDepartments);
+
+router.post("/", doubleCsrfProtection, createDepartment);
+
+router.patch("/:id", doubleCsrfProtection, updateDepartment);
+
+router.patch("/:id/status", doubleCsrfProtection, updateDepartmentStatus);
 
 export default router;
