@@ -9,6 +9,7 @@ import studentRoutes from "./modules/students/student.routes.js";
 import departmentRoutes from "./modules/departments/department.routes.js";
 import noticeRoutes from "./modules/notices/notice.routes.js";
 import notificationRoutes from "./modules/notifications/notification.routes.js";
+import aiRoutes from "./modules/ai/ai.routes.js";
 
 const app = express();
 
@@ -37,6 +38,9 @@ app.use("/api/departments", departmentRoutes);
 app.use("/api/notices", noticeRoutes);
 
 app.use("/api/notifications", notificationRoutes);
+
+// AI Routes
+app.use("/api/ai", aiRoutes);
 
 app.get("/api/health", (req, res) => {
   res.status(200).json({

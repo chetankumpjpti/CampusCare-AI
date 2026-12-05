@@ -52,8 +52,21 @@ export default function LoginPage() {
         confirmButtonColor: "#1d4ed8",
       });
 
-      // Dashboard routing will be added in the next step.
-      router.push("/dashboard");
+      // Role-based dashboard routing
+      if (user.role === "student") {
+        router.push("/dashboard");
+      } else if (user.role === "college_admin") {
+        router.push("/admin");
+      } else if (user.role === "super_admin") {
+        router.push("/super-admin");
+      } else {
+        Swal.fire({
+          icon: "warning",
+          title: "Access denied",
+          text: "Your account role is not recognized.",
+          confirmButtonColor: "#1d4ed8",
+        });
+      }
     } catch (error) {
       Swal.fire({
         icon: "error",
@@ -71,7 +84,6 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f3f6fc] p-4 sm:p-6">
       <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl bg-white shadow-[0_20px_70px_rgba(15,23,42,0.10)] lg:grid-cols-2">
-
         {/* Left Branding Section */}
         <section className="relative hidden min-h-[620px] flex-col justify-between overflow-hidden bg-[#102b55] p-12 text-white lg:flex">
           <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full border border-white/10" />
@@ -82,12 +94,8 @@ export default function LoginPage() {
               <GraduationCap size={28} />
             </div>
             <div>
-              <h1 className="text-xl font-bold tracking-wide">
-                CampusCare AI
-              </h1>
-              <p className="text-xs text-blue-200">
-                SMART CAMPUS MANAGEMENT
-              </p>
+              <h1 className="text-xl font-bold tracking-wide">CampusCare AI</h1>
+              <p className="text-xs text-blue-200">SMART CAMPUS MANAGEMENT</p>
             </div>
           </div>
 
@@ -106,8 +114,8 @@ export default function LoginPage() {
             </h2>
 
             <p className="mt-6 text-base leading-7 text-blue-100/80">
-              One platform to manage campus concerns, track complaints
-              and create a better experience for everyone.
+              One platform to manage campus concerns, track complaints and
+              create a better experience for everyone.
             </p>
           </div>
 
@@ -119,7 +127,6 @@ export default function LoginPage() {
         {/* Login Form */}
         <section className="flex items-center justify-center px-6 py-12 sm:px-12">
           <div className="w-full max-w-md">
-
             <div className="mb-9 lg:hidden">
               <div className="flex items-center gap-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#102b55] text-white">
@@ -192,7 +199,9 @@ export default function LoginPage() {
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
                     className="absolute right-4 top-1/2 -translate-y-1/2 text-slate-400 transition hover:text-slate-700"
-                    aria-label={showPassword ? "Hide password" : "Show password"}
+                    aria-label={
+                      showPassword ? "Hide password" : "Show password"
+                    }
                   >
                     {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
                   </button>
