@@ -5,6 +5,7 @@ import { authorizeRoles } from "../../middlewares/role.middleware.js";
 import { doubleCsrfProtection } from "../../middlewares/csrf.middleware.js";
 
 import {
+  createStudent,
   getAllStudents,
   getStudentById,
   updateStudent,
@@ -23,5 +24,8 @@ router.get("/:id", getStudentById);
 
 // Update student with CSRF protection
 router.patch("/:id", doubleCsrfProtection, updateStudent);
+
+// Create student with CSRF protection
+router.post("/", doubleCsrfProtection, createStudent);
 
 export default router;

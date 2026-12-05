@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import User from "../users/user.model.js";
 import Department from "../departments/department.model.js";
+import { hashPassword } from "../auth/password.utils.js";
 
 // Get All Students
 export const getAllStudents = async (req, res) => {
@@ -235,6 +236,121 @@ export const updateStudent = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to update student.",
+    });
+  }
+};
+
+
+// Create Student by College Admin
+export const createStudent = async (req, res) => {
+  try {
+    const { name, email, password, departmentId } = req.body;
+
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof password !== "string" ||
+      !password
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Name, email and password are required.",
+      });
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid email address.",
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 8 characters.",
+      });
+    }
+
+    const collegeId = req.user.collegeId;
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    });
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "Email is already registered.",
+      });
+    }
+
+    let validatedDepartmentId = null;
+
+    if (departmentId) {
+      if (!mongoose.Types.ObjectId.isValid(departmentId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid department ID.",
+        });
+      }
+
+      const department = await Department.findOne({
+        _id: departmentId,
+        collegeId,
+        status: "active",
+      });
+
+      if (!department) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid or inactive department.",
+        });
+      }
+
+      validatedDepartmentId = department._id;
+    }
+
+    const passwordHash = await hashPassword(password);
+
+    const student = await User.create({
+      name: name.trim(),
+      email: normalizedEmail,
+      passwordHash,
+      role: "student",
+      collegeId,
+      departmentId: validatedDepartmentId,
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Student created successfully.",
+      student: {
+        id: student._id,
+        name: student.name,
+        email: student.email,
+        role: student.role,
+        collegeId: student.collegeId,
+        departmentId: student.departmentId,
+        status: student.status,
+      },
+    });
+  } catch (error) {
+    console.error("Create Student Error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Email is already registered.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to create student.",
     });
   }
 };
