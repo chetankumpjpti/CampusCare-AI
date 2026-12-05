@@ -58,7 +58,6 @@ export const registerUser = async (req, res) => {
 
     // 5. Check duplicate email
     const normalizedEmail = email.trim().toLowerCase();
-
     const existingUser = await User.findOne({
       email: normalizedEmail,
     });
@@ -147,12 +146,13 @@ export const loginUser = async (req, res) => {
       email: email.trim().toLowerCase(),
     }).select("+passwordHash");
 
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        message: "Invalid email or password",
-      });
-    }
+
+    if (!user || user.isDeleted) {
+  return res.status(401).json({
+    success: false,
+    message: "Invalid email or password",
+  });
+}
 
     // 3. Check account status
     if (user.status !== "active") {
@@ -214,7 +214,7 @@ export const getCurrentUser = async (req, res) => {
   try {
     const user = await User.findById(req.user.userId);
 
-    if (!user || user.status !== "active") {
+    if (!user || user.status !== "active" || user.isDeleted) {
       return res.status(401).json({
         success: false,
         message: "User not found or account inactive",

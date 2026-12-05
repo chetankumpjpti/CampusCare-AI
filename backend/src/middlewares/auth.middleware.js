@@ -18,10 +18,10 @@ export const authenticateUser = async (req, res, next) => {
 
     // Fetch latest user information from database
     const user = await User.findById(decoded.userId)
-      .select("name email role collegeId departmentId status");
+      .select("name email role collegeId departmentId status isDeleted");
 
     // Check whether account exists and is active
-    if (!user || user.status !== "active") {
+    if (!user || user.status !== "active" || user.isDeleted) {
       return res.status(401).json({
         success: false,
         message: "User not found or account inactive.",

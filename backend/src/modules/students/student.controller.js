@@ -18,9 +18,10 @@ export const getAllStudents = async (req, res) => {
     const pageLimit = Math.min(100, Math.max(1, parseInt(limit) || 10));
 
     const filter = {
-      collegeId: req.user.collegeId,
-      role: "student",
-    };
+  collegeId: req.user.collegeId,
+  role: "student",
+  isDeleted: false,
+};
 
     if (search.trim()) {
       filter.$or = [
@@ -82,10 +83,11 @@ export const getStudentById = async (req, res) => {
     }
 
     const student = await User.findOne({
-      _id: id,
-      collegeId: req.user.collegeId,
-      role: "student",
-    })
+  _id: id,
+  collegeId: req.user.collegeId,
+  role: "student",
+  isDeleted: false,
+})
       .select("name email departmentId status isEmailVerified createdAt")
       .populate("departmentId", "name code");
 
@@ -127,6 +129,7 @@ export const updateStudent = async (req, res) => {
       _id: id,
       collegeId: req.user.collegeId,
       role: "student",
+      isDeleted: false,
     });
 
     if (!student) {
@@ -351,6 +354,52 @@ export const createStudent = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to create student.",
+    });
+  }
+};
+
+// Soft Delete Student
+export const deleteStudent = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    // Validate student ID
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid student ID.",
+      });
+    }
+
+    // Find student within the logged-in admin's college
+    const student = await User.findOne({
+      _id: id,
+      collegeId: req.user.collegeId,
+      role: "student",
+      isDeleted: false,
+    });
+
+    if (!student) {
+      return res.status(404).json({
+        success: false,
+        message: "Student not found.",
+      });
+    }
+
+    // Soft delete
+    student.isDeleted = true;
+    await student.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Student deleted successfully.",
+    });
+  } catch (error) {
+    console.error("Delete Student Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Internal server error.",
     });
   }
 };

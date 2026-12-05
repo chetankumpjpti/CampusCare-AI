@@ -9,6 +9,7 @@ import {
   getAllStudents,
   getStudentById,
   updateStudent,
+  deleteStudent,
 } from "./student.controller.js";
 
 const router = express.Router();
@@ -24,6 +25,8 @@ router.get("/:id", getStudentById);
 
 // Update student with CSRF protection
 router.patch("/:id", doubleCsrfProtection, updateStudent);
+
+router.delete("/:id", doubleCsrfProtection, deleteStudent);
 
 // Create student with CSRF protection
 router.post("/", doubleCsrfProtection, createStudent);
