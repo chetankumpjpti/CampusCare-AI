@@ -10,6 +10,7 @@ import departmentRoutes from "./modules/departments/department.routes.js";
 import noticeRoutes from "./modules/notices/notice.routes.js";
 import notificationRoutes from "./modules/notifications/notification.routes.js";
 import aiRoutes from "./modules/ai/ai.routes.js";
+import collegeRoutes from "./modules/colleges/college.routes.js";
 
 const app = express();
 
@@ -38,6 +39,9 @@ app.use("/api/departments", departmentRoutes);
 app.use("/api/notices", noticeRoutes);
 
 app.use("/api/notifications", notificationRoutes);
+
+// College Management Routes
+app.use("/api/colleges", collegeRoutes);
 
 // AI Routes
 app.use("/api/ai", aiRoutes);
