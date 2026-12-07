@@ -4,11 +4,41 @@ import mongoose from "mongoose";
 import User from "../users/user.model.js";
 import College from "../colleges/college.model.js";
 import Department from "../departments/department.model.js";
-import { comparePassword } from "./password.utils.js";
+
+import {
+  comparePassword,
+  hashPassword,
+} from "./password.utils.js";
+
 import { generateToken } from "./jwt.utils.js";
 
-import { hashPassword } from "./password.utils.js";
+import {
+  generateEmailOtp,
+  hashEmailOtp,
+  getOtpExpiry,
+} from "./otp.utils.js";
 
+import { sendVerificationEmail } from "../../utils/email.utils.js";
+
+// Generate and Send Email Verification OTP
+const sendEmailVerificationOtp = async (user) => {
+  const otp = generateEmailOtp();
+
+  user.emailVerificationOtpHash = hashEmailOtp(otp);
+  user.emailVerificationOtpExpiresAt = getOtpExpiry();
+
+  await user.save();
+
+  try {
+    await sendVerificationEmail(user.email, user.name, otp);
+    return true;
+  } catch (error) {
+    console.error("Email Verification Sending Error:", error);
+    return false;
+  }
+};
+
+// Register User
 export const registerUser = async (req, res) => {
   try {
     const {
@@ -19,31 +49,27 @@ export const registerUser = async (req, res) => {
       departmentId,
     } = req.body;
 
-    // 1. Required field validation
     if (!name || !email || !password || !collegeId) {
       return res.status(400).json({
         success: false,
-        message: "Please provide all required fields",
+        message: "Please provide all required fields.",
       });
     }
 
-    // 2. Password validation
     if (password.length < 8) {
       return res.status(400).json({
         success: false,
-        message: "Password must be at least 8 characters",
+        message: "Password must be at least 8 characters.",
       });
     }
 
-    // 3. Validate College ID
     if (!mongoose.isValidObjectId(collegeId)) {
       return res.status(400).json({
         success: false,
-        message: "Invalid college ID",
+        message: "Invalid college ID.",
       });
     }
 
-    // 4. Check whether college exists and is active
     const college = await College.findOne({
       _id: collegeId,
       status: "active",
@@ -52,12 +78,12 @@ export const registerUser = async (req, res) => {
     if (!college) {
       return res.status(404).json({
         success: false,
-        message: "College not found or inactive",
+        message: "College not found or inactive.",
       });
     }
 
-    // 5. Check duplicate email
     const normalizedEmail = email.trim().toLowerCase();
+
     const existingUser = await User.findOne({
       email: normalizedEmail,
     });
@@ -65,16 +91,15 @@ export const registerUser = async (req, res) => {
     if (existingUser) {
       return res.status(409).json({
         success: false,
-        message: "Email is already registered",
+        message: "Email is already registered.",
       });
     }
 
-    // 6. Validate department if provided
     if (departmentId) {
       if (!mongoose.isValidObjectId(departmentId)) {
         return res.status(400).json({
           success: false,
-          message: "Invalid department ID",
+          message: "Invalid department ID.",
         });
       }
 
@@ -87,15 +112,13 @@ export const registerUser = async (req, res) => {
       if (!department) {
         return res.status(400).json({
           success: false,
-          message: "Invalid department for this college",
+          message: "Invalid department for this college.",
         });
       }
     }
 
-    // 7. Hash password
     const passwordHash = await hashPassword(password);
 
-    // 8. Create student account
     const user = await User.create({
       name: name.trim(),
       email: normalizedEmail,
@@ -105,10 +128,12 @@ export const registerUser = async (req, res) => {
       departmentId: departmentId || null,
     });
 
-    // 9. Send safe response
+    // Send verification OTP
+    await sendEmailVerificationOtp(user);
+
     return res.status(201).json({
       success: true,
-      message: "Student registered successfully",
+      message: "Registration successful. Verification OTP sent to your email.",
       user: {
         id: user._id,
         name: user.name,
@@ -116,14 +141,15 @@ export const registerUser = async (req, res) => {
         role: user.role,
         collegeId: user.collegeId,
         departmentId: user.departmentId,
+        isEmailVerified: user.isEmailVerified,
       },
     });
   } catch (error) {
-    console.error("Registration Error:", error.message);
+    console.error("Registration Error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Internal server error",
+      message: "Registration or verification email sending failed.",
     });
   }
 };
@@ -133,36 +159,31 @@ export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    // 1. Validate fields
     if (!email || !password) {
       return res.status(400).json({
         success: false,
-        message: "Email and password are required",
+        message: "Email and password are required.",
       });
     }
 
-    // 2. Find user with password hash
     const user = await User.findOne({
       email: email.trim().toLowerCase(),
     }).select("+passwordHash");
 
-
     if (!user || user.isDeleted) {
-  return res.status(401).json({
-    success: false,
-    message: "Invalid email or password",
-  });
-}
-
-    // 3. Check account status
-    if (user.status !== "active") {
-      return res.status(403).json({
+      return res.status(401).json({
         success: false,
-        message: "Your account is not active",
+        message: "Invalid email or password.",
       });
     }
 
-    // 4. Compare password
+    if (user.status !== "active") {
+      return res.status(403).json({
+        success: false,
+        message: "Your account is not active.",
+      });
+    }
+
     const isPasswordValid = await comparePassword(
       password,
       user.passwordHash
@@ -171,14 +192,12 @@ export const loginUser = async (req, res) => {
     if (!isPasswordValid) {
       return res.status(401).json({
         success: false,
-        message: "Invalid email or password",
+        message: "Invalid email or password.",
       });
     }
 
-    // 5. Generate JWT
     const token = generateToken(user);
 
-    // 6. Send JWT in HTTP-only cookie
     res.cookie("token", token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
@@ -186,10 +205,9 @@ export const loginUser = async (req, res) => {
       maxAge: 24 * 60 * 60 * 1000,
     });
 
-    // 7. Send safe user response
     return res.status(200).json({
       success: true,
-      message: "Login successful",
+      message: "Login successful.",
       user: {
         id: user._id,
         name: user.name,
@@ -197,14 +215,15 @@ export const loginUser = async (req, res) => {
         role: user.role,
         collegeId: user.collegeId,
         departmentId: user.departmentId,
+        isEmailVerified: user.isEmailVerified,
       },
     });
   } catch (error) {
-    console.error("Login Error:", error.message);
+    console.error("Login Error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Internal server error",
+      message: "Internal server error.",
     });
   }
 };
@@ -217,7 +236,7 @@ export const getCurrentUser = async (req, res) => {
     if (!user || user.status !== "active" || user.isDeleted) {
       return res.status(401).json({
         success: false,
-        message: "User not found or account inactive",
+        message: "User not found or account inactive.",
       });
     }
 
@@ -230,17 +249,141 @@ export const getCurrentUser = async (req, res) => {
         role: user.role,
         collegeId: user.collegeId,
         departmentId: user.departmentId,
+        isEmailVerified: user.isEmailVerified,
       },
     });
   } catch (error) {
-    console.error("Get Current User Error:", error.message);
+    console.error("Get Current User Error:", error);
 
     return res.status(500).json({
       success: false,
-      message: "Internal server error",
+      message: "Internal server error.",
     });
   }
 };
+
+// Verify Email OTP
+export const verifyEmailOtp = async (req, res) => {
+  try {
+    const { otp } = req.body;
+
+    if (!otp || !/^\d{6}$/.test(String(otp))) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid 6-digit OTP.",
+      });
+    }
+
+    const user = await User.findById(req.user.userId).select(
+      "+emailVerificationOtpHash +emailVerificationOtpExpiresAt"
+    );
+
+    if (!user || user.isDeleted) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    if (user.isEmailVerified) {
+      return res.status(200).json({
+        success: true,
+        message: "Email is already verified.",
+        isEmailVerified: true,
+      });
+    }
+
+    if (
+      !user.emailVerificationOtpHash ||
+      !user.emailVerificationOtpExpiresAt
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "No active verification OTP found.",
+      });
+    }
+
+    if (user.emailVerificationOtpExpiresAt < new Date()) {
+      return res.status(400).json({
+        success: false,
+        message: "OTP has expired. Please request a new OTP.",
+      });
+    }
+
+    if (hashEmailOtp(String(otp)) !== user.emailVerificationOtpHash) {
+      return res.status(400).json({
+        success: false,
+        message: "Incorrect OTP.",
+      });
+    }
+
+    user.isEmailVerified = true;
+    user.emailVerificationOtpHash = null;
+    user.emailVerificationOtpExpiresAt = null;
+
+    await user.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Email verified successfully.",
+      isEmailVerified: true,
+    });
+  } catch (error) {
+    console.error("Verify Email OTP Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to verify email.",
+    });
+  }
+};
+
+
+// Resend Email Verification OTP
+export const resendVerificationOtp = async (req, res) => {
+  try {
+    const user = await User.findById(req.user.userId).select(
+      "+emailVerificationOtpHash +emailVerificationOtpExpiresAt"
+    );
+
+    if (!user || user.isDeleted) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found.",
+      });
+    }
+
+    if (user.isEmailVerified) {
+      return res.status(400).json({
+        success: false,
+        message: "Email is already verified.",
+      });
+    }
+
+    // Generate a fresh OTP and replace the previous OTP
+    const emailSent = await sendEmailVerificationOtp(user);
+
+    if (!emailSent) {
+      return res.status(503).json({
+        success: false,
+        message: "Verification email could not be sent. Please try again later.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "A new verification OTP has been sent to your email.",
+    });
+  } catch (error) {
+    console.error("Resend Verification OTP Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to resend verification OTP.",
+    });
+  }
+};
+
 
 // Logout User
 export const logoutUser = (req, res) => {
@@ -253,6 +396,6 @@ export const logoutUser = (req, res) => {
 
   return res.status(200).json({
     success: true,
-    message: "Logout successful",
+    message: "Logout successful.",
   });
 };

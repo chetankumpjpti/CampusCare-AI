@@ -41,6 +41,7 @@ export default function AdminStudentsPage() {
 
   const [students, setStudents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isAdminVerified, setIsAdminVerified] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
 
   const [searchInput, setSearchInput] = useState("");
@@ -83,14 +84,57 @@ export default function AdminStudentsPage() {
     limit: 10,
   });
 
+  const [stats, setStats] = useState({
+  totalStudents: 0,
+  activeStudents: 0,
+  inactiveStudents: 0,
+  suspendedStudents: 0,
+  verifiedStudents: 0,
+  unverifiedStudents: 0,
+});
+
+
+  // Close Action Menu on Outside Click
+  useEffect(() => {
+    const handleOutsideClick = (event) => {
+      if (!event.target.closest("[data-student-action-menu]")) {
+        setOpenActionMenuId(null);
+      }
+    };
+
+    document.addEventListener("pointerdown", handleOutsideClick);
+
+    return () => {
+      document.removeEventListener("pointerdown", handleOutsideClick);
+    };
+  }, []);
+
+  // Close Action Menu on Escape Key
+useEffect(() => {
+  const handleEscapeKey = (event) => {
+    if (event.key === "Escape") {
+      setOpenActionMenuId(null);
+    }
+  };
+
+  document.addEventListener("keydown", handleEscapeKey);
+
+  return () => {
+    document.removeEventListener("keydown", handleEscapeKey);
+  };
+}, []);
+
+
   // Verify Admin
   useEffect(() => {
+    let isMounted = true;
+
     const verifyAdmin = async () => {
       try {
         const response = await api.get("/auth/me");
         const user = response.data.user;
 
-        if (user.role !== "college_admin") {
+        if (!user || user.role !== "college_admin") {
           await Swal.fire({
             icon: "error",
             title: "Access Denied",
@@ -99,18 +143,32 @@ export default function AdminStudentsPage() {
           });
 
           router.replace("/dashboard");
+          return;
+        }
+
+        if (isMounted) {
+          setIsAdminVerified(true);
         }
       } catch (error) {
         console.error("Admin verification error:", error);
-        router.replace("/");
+
+        if (isMounted) {
+          router.replace("/");
+        }
       }
     };
 
     verifyAdmin();
+
+    return () => {
+      isMounted = false;
+    };
   }, [router]);
 
   // Fetch Departments
   useEffect(() => {
+    if (!isAdminVerified) return;
+
     const fetchDepartments = async () => {
       try {
         const response = await departmentService.getAllDepartments();
@@ -121,7 +179,7 @@ export default function AdminStudentsPage() {
     };
 
     fetchDepartments();
-  }, []);
+  }, [isAdminVerified]);
 
   // Search Debounce
   useEffect(() => {
@@ -147,6 +205,17 @@ export default function AdminStudentsPage() {
       });
 
       setStudents(response.students || []);
+
+      setStats(
+  response.stats || {
+    totalStudents: 0,
+    activeStudents: 0,
+    inactiveStudents: 0,
+    suspendedStudents: 0,
+    verifiedStudents: 0,
+    unverifiedStudents: 0,
+  }
+);
 
       setPagination(
         response.pagination || {
@@ -190,8 +259,10 @@ export default function AdminStudentsPage() {
   }, [page, search, statusFilter, departmentFilter, router]);
 
   useEffect(() => {
+    if (!isAdminVerified) return;
+
     fetchStudents();
-  }, [fetchStudents]);
+  }, [isAdminVerified, fetchStudents]);
 
   // Logout
   const handleLogout = async () => {
@@ -448,8 +519,6 @@ export default function AdminStudentsPage() {
         showConfirmButton: false,
       });
 
-      // If the last student on this page was deleted,
-      // move to the previous page.
       if (students.length === 1 && page > 1) {
         setPage((prev) => prev - 1);
       } else {
@@ -529,8 +598,45 @@ export default function AdminStudentsPage() {
   };
 
   // Export Students
-  const exportStudents = () => {
-    if (students.length === 0) {
+  
+const exportStudents = async () => {
+  try {
+    Swal.fire({
+      title: "Preparing CSV...",
+      text: "Please wait while all student records are fetched.",
+      allowOutsideClick: false,
+      didOpen: () => Swal.showLoading(),
+    });
+
+    const exportLimit = 100;
+
+    // First request: get total pages and current filters.
+    const firstResponse = await studentService.getAllStudents({
+      page: 1,
+      limit: exportLimit,
+      search: search || undefined,
+      status: statusFilter || undefined,
+      department: departmentFilter || undefined,
+    });
+
+    const allStudents = [...(firstResponse.students || [])];
+
+    const totalPages = firstResponse.pagination?.totalPages || 1;
+
+    // Fetch remaining pages.
+    for (let currentPage = 2; currentPage <= totalPages; currentPage++) {
+      const response = await studentService.getAllStudents({
+        page: currentPage,
+        limit: exportLimit,
+        search: search || undefined,
+        status: statusFilter || undefined,
+        department: departmentFilter || undefined,
+      });
+
+      allStudents.push(...(response.students || []));
+    }
+
+    if (allStudents.length === 0) {
       Swal.fire({
         icon: "info",
         title: "No Students",
@@ -548,7 +654,7 @@ export default function AdminStudentsPage() {
       "Registration Date",
     ];
 
-    const rows = students.map((student) => [
+    const rows = allStudents.map((student) => [
       student.name,
       student.email,
       student.departmentId?.name || "Not Assigned",
@@ -557,15 +663,22 @@ export default function AdminStudentsPage() {
       formatDate(student.createdAt),
     ]);
 
+    const escapeCsvValue = (value) => {
+      let safeValue = String(value ?? "");
+
+      // Prevent spreadsheet formula injection.
+      if (/^[=+\-@\t\r]/.test(safeValue)) {
+        safeValue = `'${safeValue}`;
+      }
+
+      return `"${safeValue.replace(/"/g, '""')}"`;
+    };
+
     const csvContent = [headers, ...rows]
-      .map((row) =>
-        row
-          .map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`)
-          .join(",")
-      )
+      .map((row) => row.map(escapeCsvValue).join(","))
       .join("\n");
 
-    const blob = new Blob([csvContent], {
+    const blob = new Blob(["\uFEFF", csvContent], {
       type: "text/csv;charset=utf-8;",
     });
 
@@ -574,10 +687,33 @@ export default function AdminStudentsPage() {
 
     link.href = url;
     link.download = "campuscare-students.csv";
+
+    document.body.appendChild(link);
     link.click();
+    link.remove();
 
     URL.revokeObjectURL(url);
-  };
+
+    Swal.fire({
+      icon: "success",
+      title: "Export Successful",
+      text: `${allStudents.length} student records exported successfully.`,
+      confirmButtonColor: "#4f46e5",
+    });
+  } catch (error) {
+    console.error("CSV export error:", error);
+
+    Swal.fire({
+      icon: "error",
+      title: "Export Failed",
+      text:
+        error.response?.data?.message ||
+        "Unable to export student records. Please try again.",
+      confirmButtonColor: "#4f46e5",
+    });
+  }
+};
+
 
   // Statistics
   const activeStudents = students.filter(
@@ -592,36 +728,40 @@ export default function AdminStudentsPage() {
     (student) => student.isEmailVerified
   ).length;
 
-  const statCards = [
-    {
-      title: "Total Students",
-      value: pagination.totalStudents,
-      icon: Users,
-      color: "bg-indigo-50 text-indigo-600",
-    },
-    {
-      title: "Active Students",
-      value: activeStudents,
-      icon: UserCheck,
-      color: "bg-emerald-50 text-emerald-600",
-    },
-    {
-      title: "Inactive Students",
-      value: inactiveStudents,
-      icon: UserX,
-      color: "bg-amber-50 text-amber-600",
-    },
-    {
-      title: "Verified Students",
-      value: verifiedStudents,
-      icon: ShieldCheck,
-      color: "bg-blue-50 text-blue-600",
-    },
-  ];
+  // Statistics
+const statCards = [
+  {
+    title: "Total Students",
+    value: stats.totalStudents,
+    icon: Users,
+    color: "bg-indigo-50 text-indigo-600",
+  },
+  {
+    title: "Active Students",
+    value: stats.activeStudents,
+    icon: UserCheck,
+    color: "bg-emerald-50 text-emerald-600",
+  },
+  {
+    title: "Inactive Students",
+    value: stats.inactiveStudents,
+    icon: UserX,
+    color: "bg-amber-50 text-amber-600",
+  },
+  {
+    title: "Verified Students",
+    value: stats.verifiedStudents,
+    icon: ShieldCheck,
+    color: "bg-blue-50 text-blue-600",
+  },
+];
 
-  // Reusable Actions Menu - Desktop and Mobile
+  // Reusable Actions Menu
   const renderActionsMenu = (student) => (
-    <div className="relative flex justify-end">
+    <div
+  className="relative flex justify-end"
+  data-student-action-menu
+>
       <button
         type="button"
         onClick={() =>
@@ -699,9 +839,7 @@ export default function AdminStudentsPage() {
             </div>
 
             <div>
-              <h1 className="font-bold text-slate-900">
-                CampusCare AI
-              </h1>
+              <h1 className="font-bold text-slate-900">CampusCare AI</h1>
               <p className="text-xs text-slate-400">Admin Portal</p>
             </div>
           </div>
@@ -777,7 +915,7 @@ export default function AdminStudentsPage() {
           <div className="flex items-center gap-3">
             <button
               onClick={fetchStudents}
-              disabled={loading}
+              disabled={loading || !isAdminVerified}
               className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-50 disabled:opacity-50"
               title="Refresh"
             >
@@ -808,7 +946,8 @@ export default function AdminStudentsPage() {
             <div className="flex flex-wrap gap-3">
               <button
                 onClick={() => setShowCreateModal(true)}
-                className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700"
+                disabled={!isAdminVerified}
+                className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
               >
                 <Plus size={17} />
                 Add Student
@@ -865,9 +1004,7 @@ export default function AdminStudentsPage() {
             {/* Search and Filters */}
             <div className="flex flex-col gap-4 border-b border-slate-100 p-5 lg:flex-row lg:items-center lg:justify-between">
               <div>
-                <h3 className="font-bold text-slate-900">
-                  Student Records
-                </h3>
+                <h3 className="font-bold text-slate-900">Student Records</h3>
                 <p className="mt-1 text-xs text-slate-400">
                   {pagination.totalStudents} total students
                 </p>
@@ -936,12 +1073,14 @@ export default function AdminStudentsPage() {
                 </thead>
 
                 <tbody className="divide-y divide-slate-100">
-                  {loading ? (
+                  {!isAdminVerified || loading ? (
                     <tr>
                       <td colSpan="6" className="py-16 text-center">
                         <div className="mx-auto h-8 w-8 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
                         <p className="mt-3 text-sm text-slate-400">
-                          Loading students...
+                          {!isAdminVerified
+                            ? "Verifying administrator..."
+                            : "Loading students..."}
                         </p>
                       </td>
                     </tr>
@@ -989,7 +1128,6 @@ export default function AdminStudentsPage() {
                           )}
                         </td>
 
-                        {/* Clickable Status Badge */}
                         <td className="px-6 py-5">
                           <button
                             type="button"
@@ -1044,7 +1182,6 @@ export default function AdminStudentsPage() {
                           </span>
                         </td>
 
-                        {/* Three Dot Actions Menu */}
                         <td className="px-6 py-5">
                           {renderActionsMenu(student)}
                         </td>
@@ -1057,9 +1194,11 @@ export default function AdminStudentsPage() {
 
             {/* Mobile Student Cards */}
             <div className="space-y-4 p-4 md:hidden">
-              {loading ? (
+              {!isAdminVerified || loading ? (
                 <p className="py-10 text-center text-sm text-slate-400">
-                  Loading students...
+                  {!isAdminVerified
+                    ? "Verifying administrator..."
+                    : "Loading students..."}
                 </p>
               ) : students.length === 0 ? (
                 <p className="py-10 text-center text-sm text-slate-400">
@@ -1092,18 +1231,14 @@ export default function AdminStudentsPage() {
 
                     <div className="mt-4 grid grid-cols-2 gap-4 border-t border-slate-100 pt-4">
                       <div>
-                        <p className="text-xs text-slate-400">
-                          Department
-                        </p>
+                        <p className="text-xs text-slate-400">Department</p>
                         <p className="mt-1 text-sm font-semibold text-slate-700">
                           {student.departmentId?.name || "Not Assigned"}
                         </p>
                       </div>
 
                       <div>
-                        <p className="text-xs text-slate-400">
-                          Status
-                        </p>
+                        <p className="text-xs text-slate-400">Status</p>
                         <button
                           type="button"
                           onClick={() =>
@@ -1150,9 +1285,7 @@ export default function AdminStudentsPage() {
                       </div>
 
                       <div>
-                        <p className="text-xs text-slate-400">
-                          Joined Date
-                        </p>
+                        <p className="text-xs text-slate-400">Joined Date</p>
                         <p className="mt-1 text-sm font-medium text-slate-700">
                           {formatDate(student.createdAt)}
                         </p>

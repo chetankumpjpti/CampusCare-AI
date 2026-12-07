@@ -1,3 +1,4 @@
+
 import express from "express";
 
 import {
@@ -5,6 +6,8 @@ import {
   loginUser,
   getCurrentUser,
   logoutUser,
+  verifyEmailOtp,
+  resendVerificationOtp,
 } from "./auth.controller.js";
 
 import {
@@ -13,8 +16,6 @@ import {
 } from "../../middlewares/csrf.middleware.js";
 
 import { authenticateUser } from "../../middlewares/auth.middleware.js";
-
-import { authorizeRoles } from "../../middlewares/role.middleware.js";
 
 const router = express.Router();
 
@@ -25,6 +26,19 @@ router.post("/login", loginUser);
 // Protected Routes
 router.get("/me", authenticateUser, getCurrentUser);
 
+// Verify Email OTP
+router.post(
+  "/verify-email",
+  authenticateUser,
+  verifyEmailOtp
+);
+
+// Resend Verification OTP
+router.post(
+  "/resend-verification-otp",
+  authenticateUser,
+  resendVerificationOtp
+);
 
 // Generate CSRF Token
 router.get(

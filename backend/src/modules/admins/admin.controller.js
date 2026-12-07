@@ -1,0 +1,359 @@
+
+import mongoose from "mongoose";
+
+import User from "../users/user.model.js";
+import College from "../colleges/college.model.js";
+import { hashPassword } from "../auth/password.utils.js";
+
+// Create College Admin
+export const createAdmin = async (req, res) => {
+  try {
+    const { name, email, password, collegeId } = req.body;
+
+    if (!name || !email || !password || !collegeId) {
+      return res.status(400).json({
+        success: false,
+        message: "Name, email, password and college are required.",
+      });
+    }
+
+    if (!mongoose.isValidObjectId(collegeId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid college ID.",
+      });
+    }
+
+    if (password.length < 8) {
+      return res.status(400).json({
+        success: false,
+        message: "Password must be at least 8 characters long.",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const existingAdmin = await User.findOne({
+      email: normalizedEmail,
+    });
+
+    if (existingAdmin) {
+      return res.status(409).json({
+        success: false,
+        message: "This email is already registered.",
+      });
+    }
+
+    const college = await College.findById(collegeId);
+
+    if (!college) {
+      return res.status(404).json({
+        success: false,
+        message: "College not found.",
+      });
+    }
+
+    const passwordHash = await hashPassword(password);
+
+    const admin = await User.create({
+      name: name.trim(),
+      email: normalizedEmail,
+      passwordHash,
+      role: "college_admin",
+      collegeId: college._id,
+      status: "active",
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "College Admin created successfully.",
+      admin: {
+        _id: admin._id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role,
+        collegeId: admin.collegeId,
+        status: admin.status,
+        createdAt: admin.createdAt,
+      },
+    });
+  } catch (error) {
+    console.error("Create Admin Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to create College Admin.",
+    });
+  }
+};
+
+// Get All College Admins
+export const getAllAdmins = async (req, res) => {
+  try {
+    const admins = await User.find({
+      role: "college_admin",
+      isDeleted: false,
+    })
+      .select("-passwordHash")
+      .populate("collegeId", "name code")
+      .sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: admins.length,
+      admins,
+    });
+  } catch (error) {
+    console.error("Get Admins Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch College Admins.",
+    });
+  }
+};
+
+// Get College Admin By ID
+export const getAdminById = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid admin ID.",
+      });
+    }
+
+    const admin = await User.findOne({
+      _id: id,
+      role: "college_admin",
+      isDeleted: false,
+    })
+      .select("-passwordHash")
+      .populate("collegeId", "name code");
+
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "College Admin not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      admin,
+    });
+  } catch (error) {
+    console.error("Get Admin Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch College Admin.",
+    });
+  }
+};
+
+// Update College Admin
+export const updateAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, email, collegeId } = req.body;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid admin ID.",
+      });
+    }
+
+    const admin = await User.findOne({
+      _id: id,
+      role: "college_admin",
+      isDeleted: false,
+    });
+
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "College Admin not found.",
+      });
+    }
+
+    if (name !== undefined) {
+      if (!name.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Name cannot be empty.",
+        });
+      }
+
+      admin.name = name.trim();
+    }
+
+    if (email !== undefined) {
+      const normalizedEmail = email.trim().toLowerCase();
+
+      if (!normalizedEmail) {
+        return res.status(400).json({
+          success: false,
+          message: "Email cannot be empty.",
+        });
+      }
+
+      const existingUser = await User.findOne({
+        email: normalizedEmail,
+        _id: { $ne: id },
+      });
+
+      if (existingUser) {
+        return res.status(409).json({
+          success: false,
+          message: "This email is already registered.",
+        });
+      }
+
+      admin.email = normalizedEmail;
+    }
+
+    if (collegeId !== undefined) {
+      if (!mongoose.isValidObjectId(collegeId)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid college ID.",
+        });
+      }
+
+      const college = await College.findById(collegeId);
+
+      if (!college) {
+        return res.status(404).json({
+          success: false,
+          message: "College not found.",
+        });
+      }
+
+      admin.collegeId = college._id;
+    }
+
+    await admin.save();
+
+    await admin.populate("collegeId", "name code");
+
+    return res.status(200).json({
+      success: true,
+      message: "College Admin updated successfully.",
+      admin: {
+        _id: admin._id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role,
+        collegeId: admin.collegeId,
+        status: admin.status,
+        updatedAt: admin.updatedAt,
+      },
+    });
+  } catch (error) {
+    console.error("Update Admin Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update College Admin.",
+    });
+  }
+};
+
+// Update College Admin Status
+export const updateAdminStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid admin ID.",
+      });
+    }
+
+    if (!["active", "inactive", "suspended"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid status value.",
+      });
+    }
+
+    const admin = await User.findOneAndUpdate(
+      {
+        _id: id,
+        role: "college_admin",
+        isDeleted: false,
+      },
+      { status },
+      { new: true, runValidators: true }
+    ).select("-passwordHash");
+
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "College Admin not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Admin status updated successfully.",
+      admin,
+    });
+  } catch (error) {
+    console.error("Update Admin Status Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update Admin status.",
+    });
+  }
+};
+
+// Soft Delete College Admin
+export const deleteAdmin = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid admin ID.",
+      });
+    }
+
+    const admin = await User.findOneAndUpdate(
+      {
+        _id: id,
+        role: "college_admin",
+        isDeleted: false,
+      },
+      { isDeleted: true },
+      { new: true }
+    ).select("-passwordHash");
+
+    if (!admin) {
+      return res.status(404).json({
+        success: false,
+        message: "College Admin not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "College Admin deleted successfully.",
+    });
+  } catch (error) {
+    console.error("Delete Admin Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to delete College Admin.",
+    });
+  }
+};

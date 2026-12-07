@@ -57,9 +57,9 @@ export default function LoginPage() {
         router.push("/dashboard");
       } else if (user.role === "college_admin") {
         router.push("/admin");
-      } else if (user.role === "super_admin") {
-        router.push("/super-admin");
-      } else {
+      } else if (user.role === "platform_super_admin") {
+  router.push("/super-admin");
+}else {
         Swal.fire({
           icon: "warning",
           title: "Access denied",

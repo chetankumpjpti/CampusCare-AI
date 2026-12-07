@@ -244,3 +244,41 @@ export const updateCollegeStatus = async (req, res) => {
     });
   }
 };
+
+
+
+// Delete College
+export const deleteCollege = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid college ID.",
+      });
+    }
+
+    const college = await College.findByIdAndDelete(id);
+
+    if (!college) {
+      return res.status(404).json({
+        success: false,
+        message: "College not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "College deleted successfully.",
+      college,
+    });
+  } catch (error) {
+    console.error("Delete college error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to delete college.",
+    });
+  }
+};

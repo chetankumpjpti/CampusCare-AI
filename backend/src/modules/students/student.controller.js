@@ -1,7 +1,35 @@
+
 import mongoose from "mongoose";
 import User from "../users/user.model.js";
 import Department from "../departments/department.model.js";
 import { hashPassword } from "../auth/password.utils.js";
+
+import {
+  generateEmailOtp,
+  hashEmailOtp,
+  getOtpExpiry,
+} from "../auth/otp.utils.js";
+
+import { sendVerificationEmail } from "../../utils/email.utils.js";
+
+// Send Student Verification OTP
+const sendStudentVerificationOtp = async (student) => {
+  const otp = generateEmailOtp();
+
+  student.emailVerificationOtpHash = hashEmailOtp(otp);
+  student.emailVerificationOtpExpiresAt = getOtpExpiry();
+
+  await student.save();
+
+  try {
+    await sendVerificationEmail(student.email, student.name, otp);
+    return true;
+  } catch (error) {
+    console.error("Student Verification Email Error:", error);
+    return false;
+  }
+};
+
 
 // Get All Students
 export const getAllStudents = async (req, res) => {
@@ -17,18 +45,26 @@ export const getAllStudents = async (req, res) => {
     const currentPage = Math.max(1, parseInt(page) || 1);
     const pageLimit = Math.min(100, Math.max(1, parseInt(limit) || 10));
 
-    const filter = {
-  collegeId: req.user.collegeId,
-  role: "student",
-  isDeleted: false,
-};
+    // Base filter: all non-deleted students of logged-in admin's college
+    const baseFilter = {
+      collegeId: req.user.collegeId,
+      role: "student",
+      isDeleted: false,
+    };
+
+    // Filter for student listing
+    const filter = { ...baseFilter };
 
     if (search.trim()) {
-      filter.$or = [
-        { name: { $regex: search.trim(), $options: "i" } },
-        { email: { $regex: search.trim(), $options: "i" } },
-      ];
-    }
+  const escapedSearch = search
+    .trim()
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+  filter.$or = [
+    { name: { $regex: escapedSearch, $options: "i" } },
+    { email: { $regex: escapedSearch, $options: "i" } },
+  ];
+}
 
     if (department) {
       filter.departmentId = department;
@@ -38,8 +74,27 @@ export const getAllStudents = async (req, res) => {
       filter.status = status;
     }
 
-    const totalStudents = await User.countDocuments(filter);
+    // Calculate filtered student count and global statistics
+    const [
+      totalStudents,
+      totalAllStudents,
+      activeStudents,
+      inactiveStudents,
+      suspendedStudents,
+      verifiedStudents,
+    ] = await Promise.all([
+      User.countDocuments(filter),
+      User.countDocuments(baseFilter),
+      User.countDocuments({ ...baseFilter, status: "active" }),
+      User.countDocuments({ ...baseFilter, status: "inactive" }),
+      User.countDocuments({ ...baseFilter, status: "suspended" }),
+      User.countDocuments({
+        ...baseFilter,
+        isEmailVerified: true,
+      }),
+    ]);
 
+    // Fetch paginated students
     const students = await User.find(filter)
       .select("name email departmentId status isEmailVerified createdAt")
       .populate("departmentId", "name code")
@@ -50,7 +105,20 @@ export const getAllStudents = async (req, res) => {
 
     return res.status(200).json({
       success: true,
+
       students,
+
+      // Overall statistics for the entire college
+      stats: {
+        totalStudents: totalAllStudents,
+        activeStudents,
+        inactiveStudents,
+        suspendedStudents,
+        verifiedStudents,
+        unverifiedStudents: totalAllStudents - verifiedStudents,
+      },
+
+      // Filtered pagination information
       pagination: {
         totalStudents,
         totalPages: Math.ceil(totalStudents / pageLimit),
@@ -70,6 +138,7 @@ export const getAllStudents = async (req, res) => {
   }
 };
 
+
 // Get Student Details
 export const getStudentById = async (req, res) => {
   try {
@@ -83,11 +152,11 @@ export const getStudentById = async (req, res) => {
     }
 
     const student = await User.findOne({
-  _id: id,
-  collegeId: req.user.collegeId,
-  role: "student",
-  isDeleted: false,
-})
+      _id: id,
+      collegeId: req.user.collegeId,
+      role: "student",
+      isDeleted: false,
+    })
       .select("name email departmentId status isEmailVerified createdAt")
       .populate("departmentId", "name code");
 
@@ -177,36 +246,43 @@ export const updateStudent = async (req, res) => {
         });
       }
 
-      student.email = normalizedEmail;
+      // If email changes, verification must be repeated
+      if (student.email !== normalizedEmail) {
+        student.email = normalizedEmail;
+        student.isEmailVerified = false;
+        student.emailVerificationOtpHash = null;
+        student.emailVerificationOtpExpiresAt = null;
+      }
     }
 
     // Validate department
-    if (departmentId !== undefined) {
-      if (departmentId === null || departmentId === "") {
-        student.departmentId = null;
-      } else {
-        if (!mongoose.Types.ObjectId.isValid(departmentId)) {
-          return res.status(400).json({
-            success: false,
-            message: "Invalid department ID.",
-          });
-        }
-
-        const department = await Department.findOne({
-          _id: departmentId,
-          collegeId: req.user.collegeId,
-        });
-
-        if (!department) {
-          return res.status(404).json({
-            success: false,
-            message: "Department not found in your college.",
-          });
-        }
-
-        student.departmentId = department._id;
-      }
+if (departmentId !== undefined) {
+  if (departmentId === null || departmentId === "") {
+    student.departmentId = null;
+  } else {
+    if (!mongoose.Types.ObjectId.isValid(departmentId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid department ID.",
+      });
     }
+
+    const department = await Department.findOne({
+      _id: departmentId,
+      collegeId: req.user.collegeId,
+      status: "active",
+    });
+
+    if (!department) {
+      return res.status(404).json({
+        success: false,
+        message: "Department not found or inactive in your college.",
+      });
+    }
+
+    student.departmentId = department._id;
+  }
+}
 
     // Validate account status
     if (status !== undefined) {
@@ -224,9 +300,14 @@ export const updateStudent = async (req, res) => {
 
     await student.save();
 
-    const updatedStudent = await User.findById(student._id)
-      .select("name email departmentId status isEmailVerified createdAt")
-      .populate("departmentId", "name code");
+    const updatedStudent = await User.findOne({
+  _id: student._id,
+  collegeId: req.user.collegeId,
+  role: "student",
+  isDeleted: false,
+})
+  .select("name email departmentId status isEmailVerified createdAt")
+  .populate("departmentId", "name code");
 
     return res.status(200).json({
       success: true,
@@ -242,7 +323,6 @@ export const updateStudent = async (req, res) => {
     });
   }
 };
-
 
 // Create Student by College Admin
 export const createStudent = async (req, res) => {
@@ -328,9 +408,15 @@ export const createStudent = async (req, res) => {
       departmentId: validatedDepartmentId,
     });
 
+    // Generate OTP and send verification email
+const emailSent = await sendStudentVerificationOtp(student);
+
     return res.status(201).json({
       success: true,
-      message: "Student created successfully.",
+      message:  emailSent
+    ? "Student created successfully. Verification OTP sent to student email."
+    : "Student created successfully, but verification email could not be sent. Please retry email verification.",
+  emailVerificationEmailSent: emailSent,
       student: {
         id: student._id,
         name: student.name,
@@ -339,6 +425,7 @@ export const createStudent = async (req, res) => {
         collegeId: student.collegeId,
         departmentId: student.departmentId,
         status: student.status,
+        isEmailVerified: student.isEmailVerified,
       },
     });
   } catch (error) {
@@ -353,7 +440,7 @@ export const createStudent = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Unable to create student.",
+      message: "Unable to create student or send verification email.",
     });
   }
 };
