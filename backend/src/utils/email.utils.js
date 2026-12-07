@@ -4,11 +4,6 @@ import nodemailer from "nodemailer";
 const emailUser = process.env.EMAIL_USER;
 const emailPassword = process.env.EMAIL_APP_PASSWORD;
 
-console.log("SMTP Configuration:", {
-  emailUserLoaded: Boolean(emailUser),
-  emailPasswordLoaded: Boolean(emailPassword),
-  passwordLength: emailPassword?.length || 0,
-});
 
 const transporter = nodemailer.createTransport({
   host: "smtp.gmail.com",

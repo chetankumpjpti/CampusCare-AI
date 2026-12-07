@@ -1,3 +1,4 @@
+
 "use client";
 
 import { useState } from "react";
@@ -45,6 +46,10 @@ export default function LoginPage() {
 
       const user = response.data.user;
 
+      if (!user || !user.role) {
+        throw new Error("Invalid login response. User role not found.");
+      }
+
       await Swal.fire({
         icon: "success",
         title: "Login successful!",
@@ -55,12 +60,16 @@ export default function LoginPage() {
       // Role-based dashboard routing
       if (user.role === "student") {
         router.push("/dashboard");
+      } else if (user.role === "faculty") {
+        router.push("/faculty/dashboard");
+      } else if (user.role === "hod") {
+        router.push("/hod/dashboard");
       } else if (user.role === "college_admin") {
         router.push("/admin");
       } else if (user.role === "platform_super_admin") {
-  router.push("/super-admin");
-}else {
-        Swal.fire({
+        router.push("/super-admin");
+      } else {
+        await Swal.fire({
           icon: "warning",
           title: "Access denied",
           text: "Your account role is not recognized.",
@@ -68,11 +77,14 @@ export default function LoginPage() {
         });
       }
     } catch (error) {
+      console.error("Login error:", error);
+
       Swal.fire({
         icon: "error",
         title: "Login failed",
         text:
           error.response?.data?.message ||
+          error.message ||
           "Unable to connect to the server. Please try again.",
         confirmButtonColor: "#1d4ed8",
       });
@@ -84,6 +96,7 @@ export default function LoginPage() {
   return (
     <main className="flex min-h-screen items-center justify-center bg-[#f3f6fc] p-4 sm:p-6">
       <div className="grid w-full max-w-5xl overflow-hidden rounded-3xl bg-white shadow-[0_20px_70px_rgba(15,23,42,0.10)] lg:grid-cols-2">
+
         {/* Left Branding Section */}
         <section className="relative hidden min-h-[620px] flex-col justify-between overflow-hidden bg-[#102b55] p-12 text-white lg:flex">
           <div className="absolute -right-24 -top-24 h-80 w-80 rounded-full border border-white/10" />
@@ -94,8 +107,12 @@ export default function LoginPage() {
               <GraduationCap size={28} />
             </div>
             <div>
-              <h1 className="text-xl font-bold tracking-wide">CampusCare AI</h1>
-              <p className="text-xs text-blue-200">SMART CAMPUS MANAGEMENT</p>
+              <h1 className="text-xl font-bold tracking-wide">
+                CampusCare AI
+              </h1>
+              <p className="text-xs text-blue-200">
+                SMART CAMPUS MANAGEMENT
+              </p>
             </div>
           </div>
 
@@ -127,6 +144,7 @@ export default function LoginPage() {
         {/* Login Form */}
         <section className="flex items-center justify-center px-6 py-12 sm:px-12">
           <div className="w-full max-w-md">
+
             <div className="mb-9 lg:hidden">
               <div className="flex items-center gap-3">
                 <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#102b55] text-white">
@@ -170,6 +188,7 @@ export default function LoginPage() {
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="Enter your email"
                     autoComplete="email"
+                    required
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3.5 pl-12 pr-4 text-sm text-slate-800 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-4 focus:ring-blue-100"
                   />
                 </div>
@@ -192,6 +211,7 @@ export default function LoginPage() {
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="Enter your password"
                     autoComplete="current-password"
+                    required
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 py-3.5 pl-12 pr-12 text-sm text-slate-800 outline-none transition focus:border-blue-600 focus:bg-white focus:ring-4 focus:ring-blue-100"
                   />
 
@@ -203,7 +223,11 @@ export default function LoginPage() {
                       showPassword ? "Hide password" : "Show password"
                     }
                   >
-                    {showPassword ? <EyeOff size={19} /> : <Eye size={19} />}
+                    {showPassword ? (
+                      <EyeOff size={19} />
+                    ) : (
+                      <Eye size={19} />
+                    )}
                   </button>
                 </div>
               </div>

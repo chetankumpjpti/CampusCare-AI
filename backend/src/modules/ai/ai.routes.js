@@ -10,6 +10,7 @@ import {
 
 import { authenticateUser } from "../../middlewares/auth.middleware.js";
 import { requireCollegeTenant } from "../../middlewares/tenant.middleware.js";
+import { doubleCsrfProtection } from "../../middlewares/csrf.middleware.js";
 
 const router = express.Router();
 
@@ -17,7 +18,7 @@ const router = express.Router();
 router.use(authenticateUser, requireCollegeTenant);
 
 // Send AI message
-router.post("/chat", chatWithAI);
+router.post("/chat", doubleCsrfProtection, chatWithAI);
 
 // Get all conversations
 router.get("/chats", getMyChats);
@@ -26,6 +27,6 @@ router.get("/chats", getMyChats);
 router.get("/chats/:chatId", getMyChatById);
 
 // Delete conversation
-router.delete("/chats/:chatId", deleteMyChat);
+router.delete("/chats/:chatId", doubleCsrfProtection, deleteMyChat);
 
 export default router;

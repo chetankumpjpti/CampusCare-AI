@@ -2,6 +2,8 @@
 import Complaint from "./complaint.model.js";
 import { buildTenantFilter } from "../../utils/tenant.utils.js";
 import mongoose from "mongoose";
+import User from "../users/user.model.js";
+import Department from "../departments/department.model.js";
 
 // Create Complaint
 export const createComplaint = async (req, res) => {
@@ -464,6 +466,292 @@ export const getComplaintStats = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error",
+    });
+  }
+};
+
+
+// Assign Complaint to Faculty (College Admin / HOD)
+export const assignComplaint = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { facultyId } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    if (!mongoose.Types.ObjectId.isValid(facultyId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid faculty ID is required.",
+      });
+    }
+
+    const complaint = await Complaint.findOne({
+      _id: id,
+      collegeId: req.tenantId,
+    });
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found.",
+      });
+    }
+
+    const faculty = await User.findOne({
+      _id: facultyId,
+      collegeId: req.tenantId,
+      role: "faculty",
+      status: "active",
+      isDeleted: { $ne: true },
+    }).select("_id departmentId");
+
+    if (!faculty || !faculty.departmentId) {
+      return res.status(400).json({
+        success: false,
+        message: "Active faculty with a department is required.",
+      });
+    }
+
+    const department = await Department.findOne({
+      _id: faculty.departmentId,
+      collegeId: req.tenantId,
+      status: "active",
+    });
+
+    if (!department) {
+      return res.status(400).json({
+        success: false,
+        message: "Faculty department is not active or valid.",
+      });
+    }
+
+    // HOD can assign complaints only within their own department.
+    if (req.user.role === "hod") {
+      const hodDepartment = await Department.findOne({
+        _id: complaint.departmentId,
+        collegeId: req.tenantId,
+        hodId: req.user.userId,
+        status: "active",
+      });
+
+      if (!hodDepartment) {
+        return res.status(403).json({
+          success: false,
+          message: "You can assign complaints only from your department.",
+        });
+      }
+    }
+
+    // Faculty and complaint must belong to the same department.
+    if (
+      complaint.departmentId &&
+      complaint.departmentId.toString() !== faculty.departmentId.toString()
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Faculty must belong to the complaint department.",
+      });
+    }
+
+    complaint.departmentId = faculty.departmentId;
+    complaint.assignedTo = faculty._id;
+    complaint.assignedBy = req.user.userId;
+    complaint.assignedAt = new Date();
+
+    await complaint.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Complaint assigned to faculty successfully.",
+      complaint,
+    });
+  } catch (error) {
+    console.error("Assign complaint error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to assign complaint.",
+    });
+  }
+};
+
+
+// Faculty - Get Assigned Complaints
+export const getFacultyAssignedComplaints = async (req, res) => {
+  try {
+    const complaints = await Complaint.find({
+      collegeId: req.tenantId,
+      assignedTo: req.user.userId,
+    })
+      .populate("studentId", "name email")
+      .populate("departmentId", "name code")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      count: complaints.length,
+      complaints,
+    });
+  } catch (error) {
+    console.error("Get faculty complaints error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch assigned complaints.",
+    });
+  }
+};
+
+
+// Faculty - Update Status of Own Assigned Complaint
+export const updateFacultyComplaintStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid complaint ID.",
+      });
+    }
+
+    if (!["in_progress", "resolved"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Faculty can set status to in_progress or resolved.",
+      });
+    }
+
+    const complaint = await Complaint.findOne({
+      _id: id,
+      collegeId: req.tenantId,
+      assignedTo: req.user.userId,
+    });
+
+    if (!complaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Assigned complaint not found.",
+      });
+    }
+
+    if (complaint.status === "rejected") {
+      return res.status(400).json({
+        success: false,
+        message: "Rejected complaints cannot be updated.",
+      });
+    }
+
+    complaint.status = status;
+    await complaint.save();
+
+    return res.status(200).json({
+      success: true,
+      message: "Complaint status updated successfully.",
+      complaint,
+    });
+  } catch (error) {
+    console.error("Faculty complaint status error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update complaint status.",
+    });
+  }
+};
+
+
+ 
+// HOD - Get Complaints of Own Department
+export const getHODComplaints = async (req, res) => {
+  try {
+    const department = await Department.findOne({
+      collegeId: req.tenantId,
+      hodId: req.user.userId,
+      status: "active",
+    }).select("_id name code");
+
+    if (!department) {
+      return res.status(403).json({
+        success: false,
+        message: "No active department is assigned to this HOD.",
+      });
+    }
+
+    const complaints = await Complaint.find({
+      collegeId: req.tenantId,
+      departmentId: department._id,
+    })
+      .populate("studentId", "name email")
+      .populate("assignedTo", "name email")
+      .populate("departmentId", "name code")
+      .sort({ createdAt: -1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      department,
+      count: complaints.length,
+      complaints,
+    });
+  } catch (error) {
+    console.error("Get HOD complaints error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch department complaints.",
+    });
+  }
+};
+
+
+// HOD - Get Faculty Members of Own Department
+export const getHODFaculty = async (req, res) => {
+  try {
+    const department = await Department.findOne({
+      collegeId: req.tenantId,
+      hodId: req.user.userId,
+      status: "active",
+    }).select("_id name code");
+
+    if (!department) {
+      return res.status(403).json({
+        success: false,
+        message: "No active department is assigned to this HOD.",
+      });
+    }
+
+    const faculty = await User.find({
+      collegeId: req.tenantId,
+      departmentId: department._id,
+      role: "faculty",
+      status: "active",
+      isDeleted: { $ne: true },
+    })
+      .select("name email role status departmentId createdAt")
+      .sort({ name: 1 })
+      .lean();
+
+    return res.status(200).json({
+      success: true,
+      department,
+      count: faculty.length,
+      faculty,
+    });
+  } catch (error) {
+    console.error("Get HOD faculty error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch department faculty.",
     });
   }
 };

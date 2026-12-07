@@ -1,6 +1,8 @@
 
 import mongoose from "mongoose";
 import Department from "./department.model.js";
+import User from "../users/user.model.js";
+import { hashPassword } from "../auth/password.utils.js";
 
 // Create Department
 export const createDepartment = async (req, res) => {
@@ -267,6 +269,109 @@ export const updateDepartmentStatus = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Unable to update department status.",
+    });
+  }
+};
+
+// College Admin - Create HOD for Department
+export const createDepartmentHOD = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, email, password } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid department ID.",
+      });
+    }
+
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof password !== "string" ||
+      password.length < 8
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid name, email and password of at least 8 characters are required.",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    const department = await Department.findOne({
+      _id: id,
+      collegeId: req.tenantId,
+      status: "active",
+    });
+
+    if (!department) {
+      return res.status(404).json({
+        success: false,
+        message: "Active department not found.",
+      });
+    }
+
+    if (department.hodId) {
+      return res.status(409).json({
+        success: false,
+        message: "This department already has an assigned HOD.",
+      });
+    }
+
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    });
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "Email is already registered.",
+      });
+    }
+
+    const passwordHash = await hashPassword(password);
+
+    const hod = await User.create({
+      name: name.trim(),
+      email: normalizedEmail,
+      passwordHash,
+      role: "hod",
+      collegeId: req.tenantId,
+      departmentId: department._id,
+    });
+
+    department.hodId = hod._id;
+    await department.save();
+
+    return res.status(201).json({
+      success: true,
+      message: "HOD created and assigned successfully.",
+      hod: {
+        id: hod._id,
+        name: hod.name,
+        email: hod.email,
+        role: hod.role,
+        collegeId: hod.collegeId,
+        departmentId: hod.departmentId,
+      },
+    });
+  } catch (error) {
+    console.error("Create department HOD error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Email is already registered.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to create HOD.",
     });
   }
 };

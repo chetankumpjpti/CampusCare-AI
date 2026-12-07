@@ -10,7 +10,15 @@ export const createAdmin = async (req, res) => {
   try {
     const { name, email, password, collegeId } = req.body;
 
-    if (!name || !email || !password || !collegeId) {
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof password !== "string" ||
+      !password ||
+      !collegeId
+    ) {
       return res.status(400).json({
         success: false,
         message: "Name, email, password and college are required.",
@@ -44,12 +52,15 @@ export const createAdmin = async (req, res) => {
       });
     }
 
-    const college = await College.findById(collegeId);
+    const college = await College.findOne({
+      _id: collegeId,
+      status: "active",
+    });
 
     if (!college) {
       return res.status(404).json({
         success: false,
-        message: "College not found.",
+        message: "Active college not found.",
       });
     }
 
@@ -95,7 +106,7 @@ export const getAllAdmins = async (req, res) => {
       isDeleted: false,
     })
       .select("-passwordHash")
-      .populate("collegeId", "name code")
+      .populate("collegeId", "name code status")
       .sort({ createdAt: -1 });
 
     return res.status(200).json({
@@ -131,7 +142,7 @@ export const getAdminById = async (req, res) => {
       isDeleted: false,
     })
       .select("-passwordHash")
-      .populate("collegeId", "name code");
+      .populate("collegeId", "name code status");
 
     if (!admin) {
       return res.status(404).json({
@@ -181,10 +192,10 @@ export const updateAdmin = async (req, res) => {
     }
 
     if (name !== undefined) {
-      if (!name.trim()) {
+      if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({
           success: false,
-          message: "Name cannot be empty.",
+          message: "Name must be a valid non-empty string.",
         });
       }
 
@@ -192,14 +203,14 @@ export const updateAdmin = async (req, res) => {
     }
 
     if (email !== undefined) {
-      const normalizedEmail = email.trim().toLowerCase();
-
-      if (!normalizedEmail) {
+      if (typeof email !== "string" || !email.trim()) {
         return res.status(400).json({
           success: false,
-          message: "Email cannot be empty.",
+          message: "Email must be a valid non-empty string.",
         });
       }
+
+      const normalizedEmail = email.trim().toLowerCase();
 
       const existingUser = await User.findOne({
         email: normalizedEmail,
@@ -213,7 +224,12 @@ export const updateAdmin = async (req, res) => {
         });
       }
 
-      admin.email = normalizedEmail;
+      if (admin.email !== normalizedEmail) {
+        admin.email = normalizedEmail;
+        admin.isEmailVerified = false;
+        admin.emailOtpHash = undefined;
+        admin.emailOtpExpiry = undefined;
+      }
     }
 
     if (collegeId !== undefined) {
@@ -224,12 +240,15 @@ export const updateAdmin = async (req, res) => {
         });
       }
 
-      const college = await College.findById(collegeId);
+      const college = await College.findOne({
+        _id: collegeId,
+        status: "active",
+      });
 
       if (!college) {
         return res.status(404).json({
           success: false,
-          message: "College not found.",
+          message: "Active college not found.",
         });
       }
 
@@ -237,8 +256,7 @@ export const updateAdmin = async (req, res) => {
     }
 
     await admin.save();
-
-    await admin.populate("collegeId", "name code");
+    await admin.populate("collegeId", "name code status");
 
     return res.status(200).json({
       success: true,
@@ -250,6 +268,7 @@ export const updateAdmin = async (req, res) => {
         role: admin.role,
         collegeId: admin.collegeId,
         status: admin.status,
+        isEmailVerified: admin.isEmailVerified,
         updatedAt: admin.updatedAt,
       },
     });
@@ -283,15 +302,11 @@ export const updateAdminStatus = async (req, res) => {
       });
     }
 
-    const admin = await User.findOneAndUpdate(
-      {
-        _id: id,
-        role: "college_admin",
-        isDeleted: false,
-      },
-      { status },
-      { new: true, runValidators: true }
-    ).select("-passwordHash");
+    const admin = await User.findOne({
+      _id: id,
+      role: "college_admin",
+      isDeleted: false,
+    });
 
     if (!admin) {
       return res.status(404).json({
@@ -300,10 +315,20 @@ export const updateAdminStatus = async (req, res) => {
       });
     }
 
+    admin.status = status;
+    await admin.save();
+
     return res.status(200).json({
       success: true,
       message: "Admin status updated successfully.",
-      admin,
+      admin: {
+        _id: admin._id,
+        name: admin.name,
+        email: admin.email,
+        role: admin.role,
+        collegeId: admin.collegeId,
+        status: admin.status,
+      },
     });
   } catch (error) {
     console.error("Update Admin Status Error:", error);
@@ -333,8 +358,16 @@ export const deleteAdmin = async (req, res) => {
         role: "college_admin",
         isDeleted: false,
       },
-      { isDeleted: true },
-      { new: true }
+      {
+        $set: {
+          isDeleted: true,
+          status: "inactive",
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
     ).select("-passwordHash");
 
     if (!admin) {

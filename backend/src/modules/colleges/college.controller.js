@@ -2,20 +2,33 @@
 import mongoose from "mongoose";
 import College from "./college.model.js";
 
+// Allowed college statuses
+const ALLOWED_STATUSES = ["active", "inactive", "suspended"];
+
+// Handle MongoDB duplicate key errors
+const isDuplicateKeyError = (error) => error?.code === 11000;
+
 // Create College
 export const createCollege = async (req, res) => {
   try {
     const { name, code, email, phone, address } = req.body;
 
-    if (!name?.trim() || !code?.trim()) {
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof code !== "string" ||
+      !code.trim()
+    ) {
       return res.status(400).json({
         success: false,
         message: "College name and code are required.",
       });
     }
 
+    const normalizedCode = code.trim().toUpperCase();
+
     const existingCollege = await College.findOne({
-      code: code.trim().toUpperCase(),
+      code: normalizedCode,
     });
 
     if (existingCollege) {
@@ -25,12 +38,23 @@ export const createCollege = async (req, res) => {
       });
     }
 
+    const optionalFields = { email, phone, address };
+
+    for (const [field, value] of Object.entries(optionalFields)) {
+      if (value !== undefined && typeof value !== "string") {
+        return res.status(400).json({
+          success: false,
+          message: `${field} must be a valid string.`,
+        });
+      }
+    }
+
     const college = await College.create({
-      name,
-      code,
-      email,
-      phone,
-      address,
+      name: name.trim(),
+      code: normalizedCode,
+      email: email?.trim().toLowerCase() || "",
+      phone: phone?.trim() || "",
+      address: address?.trim() || "",
     });
 
     return res.status(201).json({
@@ -39,7 +63,14 @@ export const createCollege = async (req, res) => {
       college,
     });
   } catch (error) {
-    console.error("Create college error:", error);
+    console.error("Create College Error:", error);
+
+    if (isDuplicateKeyError(error)) {
+      return res.status(409).json({
+        success: false,
+        message: "College code already exists.",
+      });
+    }
 
     return res.status(500).json({
       success: false,
@@ -51,7 +82,9 @@ export const createCollege = async (req, res) => {
 // Get All Colleges
 export const getAllColleges = async (req, res) => {
   try {
-    const colleges = await College.find()
+    const colleges = await College.find({
+      isDeleted: { $ne: true },
+    })
       .sort({ createdAt: -1 })
       .lean();
 
@@ -61,7 +94,7 @@ export const getAllColleges = async (req, res) => {
       colleges,
     });
   } catch (error) {
-    console.error("Get colleges error:", error);
+    console.error("Get Colleges Error:", error);
 
     return res.status(500).json({
       success: false,
@@ -82,7 +115,10 @@ export const getCollegeById = async (req, res) => {
       });
     }
 
-    const college = await College.findById(id).lean();
+    const college = await College.findOne({
+      _id: id,
+      isDeleted: { $ne: true },
+    }).lean();
 
     if (!college) {
       return res.status(404).json({
@@ -96,7 +132,7 @@ export const getCollegeById = async (req, res) => {
       college,
     });
   } catch (error) {
-    console.error("Get college error:", error);
+    console.error("Get College Error:", error);
 
     return res.status(500).json({
       success: false,
@@ -120,35 +156,26 @@ export const updateCollege = async (req, res) => {
 
     const updateData = {};
 
-    if (name !== undefined) updateData.name = name;
-    if (code !== undefined) updateData.code = code;
-    if (email !== undefined) updateData.email = email;
-    if (phone !== undefined) updateData.phone = phone;
-    if (address !== undefined) updateData.address = address;
-
-    if (Object.keys(updateData).length === 0) {
-      return res.status(400).json({
-        success: false,
-        message: "No update data provided.",
-      });
-    }
-
-    if (updateData.name !== undefined && !updateData.name.trim()) {
-      return res.status(400).json({
-        success: false,
-        message: "College name cannot be empty.",
-      });
-    }
-
-    if (updateData.code !== undefined) {
-      if (!updateData.code.trim()) {
+    if (name !== undefined) {
+      if (typeof name !== "string" || !name.trim()) {
         return res.status(400).json({
           success: false,
-          message: "College code cannot be empty.",
+          message: "College name must be a valid non-empty string.",
         });
       }
 
-      updateData.code = updateData.code.trim().toUpperCase();
+      updateData.name = name.trim();
+    }
+
+    if (code !== undefined) {
+      if (typeof code !== "string" || !code.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "College code must be a valid non-empty string.",
+        });
+      }
+
+      updateData.code = code.trim().toUpperCase();
 
       const existingCollege = await College.findOne({
         code: updateData.code,
@@ -163,9 +190,37 @@ export const updateCollege = async (req, res) => {
       }
     }
 
-    const college = await College.findByIdAndUpdate(
-      id,
-      updateData,
+    for (const field of ["email", "phone", "address"]) {
+      if (req.body[field] !== undefined) {
+        if (typeof req.body[field] !== "string") {
+          return res.status(400).json({
+            success: false,
+            message: `${field} must be a valid string.`,
+          });
+        }
+
+        updateData[field] =
+          field === "email"
+            ? req.body[field].trim().toLowerCase()
+            : req.body[field].trim();
+      }
+    }
+
+    if (Object.keys(updateData).length === 0) {
+      return res.status(400).json({
+        success: false,
+        message: "No valid update data provided.",
+      });
+    }
+
+    const college = await College.findOneAndUpdate(
+      {
+        _id: id,
+        isDeleted: { $ne: true },
+      },
+      {
+        $set: updateData,
+      },
       {
         new: true,
         runValidators: true,
@@ -185,7 +240,14 @@ export const updateCollege = async (req, res) => {
       college,
     });
   } catch (error) {
-    console.error("Update college error:", error);
+    console.error("Update College Error:", error);
+
+    if (isDuplicateKeyError(error)) {
+      return res.status(409).json({
+        success: false,
+        message: "College code already exists.",
+      });
+    }
 
     return res.status(500).json({
       success: false,
@@ -207,16 +269,21 @@ export const updateCollegeStatus = async (req, res) => {
       });
     }
 
-    if (!["active", "inactive", "suspended"].includes(status)) {
+    if (!ALLOWED_STATUSES.includes(status)) {
       return res.status(400).json({
         success: false,
         message: "Invalid college status.",
       });
     }
 
-    const college = await College.findByIdAndUpdate(
-      id,
-      { status },
+    const college = await College.findOneAndUpdate(
+      {
+        _id: id,
+        isDeleted: { $ne: true },
+      },
+      {
+        $set: { status },
+      },
       {
         new: true,
         runValidators: true,
@@ -236,7 +303,7 @@ export const updateCollegeStatus = async (req, res) => {
       college,
     });
   } catch (error) {
-    console.error("Update college status error:", error);
+    console.error("Update College Status Error:", error);
 
     return res.status(500).json({
       success: false,
@@ -245,9 +312,7 @@ export const updateCollegeStatus = async (req, res) => {
   }
 };
 
-
-
-// Delete College
+// Soft Delete College
 export const deleteCollege = async (req, res) => {
   try {
     const { id } = req.params;
@@ -259,7 +324,22 @@ export const deleteCollege = async (req, res) => {
       });
     }
 
-    const college = await College.findByIdAndDelete(id);
+    const college = await College.findOneAndUpdate(
+      {
+        _id: id,
+        isDeleted: { $ne: true },
+      },
+      {
+        $set: {
+          isDeleted: true,
+          status: "inactive",
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
 
     if (!college) {
       return res.status(404).json({
@@ -271,10 +351,9 @@ export const deleteCollege = async (req, res) => {
     return res.status(200).json({
       success: true,
       message: "College deleted successfully.",
-      college,
     });
   } catch (error) {
-    console.error("Delete college error:", error);
+    console.error("Delete College Error:", error);
 
     return res.status(500).json({
       success: false,

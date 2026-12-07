@@ -30,7 +30,6 @@ const sendStudentVerificationOtp = async (student) => {
   }
 };
 
-
 // Get All Students
 export const getAllStudents = async (req, res) => {
   try {
@@ -42,39 +41,95 @@ export const getAllStudents = async (req, res) => {
       limit = 10,
     } = req.query;
 
-    const currentPage = Math.max(1, parseInt(page) || 1);
-    const pageLimit = Math.min(100, Math.max(1, parseInt(limit) || 10));
+    const collegeId = req.tenantId;
 
-    // Base filter: all non-deleted students of logged-in admin's college
+    // Validate search
+    if (typeof search !== "string" ||
+        typeof department !== "string" ||
+        typeof status !== "string") {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid search or filter parameters.",
+      });
+    }
+
+    // Validate pagination
+    const parsedPage = Number(page);
+    const parsedLimit = Number(limit);
+
+    if (
+      !Number.isInteger(parsedPage) ||
+      !Number.isInteger(parsedLimit) ||
+      parsedPage < 1 ||
+      parsedLimit < 1
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid pagination parameters.",
+      });
+    }
+
+    const currentPage = parsedPage;
+    const pageLimit = Math.min(100, parsedLimit);
+
+    // Base tenant filter
     const baseFilter = {
-      collegeId: req.user.collegeId,
+      collegeId,
       role: "student",
       isDeleted: false,
     };
 
-    // Filter for student listing
     const filter = { ...baseFilter };
 
+    // Search by name or email
     if (search.trim()) {
-  const escapedSearch = search
-    .trim()
-    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const escapedSearch = search
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  filter.$or = [
-    { name: { $regex: escapedSearch, $options: "i" } },
-    { email: { $regex: escapedSearch, $options: "i" } },
-  ];
-}
+      filter.$or = [
+        { name: { $regex: escapedSearch, $options: "i" } },
+        { email: { $regex: escapedSearch, $options: "i" } },
+      ];
+    }
 
-    if (department) {
+    // Validate department filter
+    if (department.trim()) {
+      if (!mongoose.Types.ObjectId.isValid(department)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid department ID.",
+        });
+      }
+
+      const departmentExists = await Department.exists({
+        _id: department,
+        collegeId,
+      });
+
+      if (!departmentExists) {
+        return res.status(404).json({
+          success: false,
+          message: "Department not found in your college.",
+        });
+      }
+
       filter.departmentId = department;
     }
 
-    if (["active", "inactive", "suspended"].includes(status)) {
+    // Validate status filter
+    if (status.trim()) {
+      if (!["active", "inactive", "suspended"].includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid student status filter.",
+        });
+      }
+
       filter.status = status;
     }
 
-    // Calculate filtered student count and global statistics
+    // College-wise statistics and filtered count
     const [
       totalStudents,
       totalAllStudents,
@@ -94,7 +149,7 @@ export const getAllStudents = async (req, res) => {
       }),
     ]);
 
-    // Fetch paginated students
+    // Fetch students
     const students = await User.find(filter)
       .select("name email departmentId status isEmailVerified createdAt")
       .populate("departmentId", "name code")
@@ -105,10 +160,8 @@ export const getAllStudents = async (req, res) => {
 
     return res.status(200).json({
       success: true,
-
       students,
 
-      // Overall statistics for the entire college
       stats: {
         totalStudents: totalAllStudents,
         activeStudents,
@@ -118,7 +171,6 @@ export const getAllStudents = async (req, res) => {
         unverifiedStudents: totalAllStudents - verifiedStudents,
       },
 
-      // Filtered pagination information
       pagination: {
         totalStudents,
         totalPages: Math.ceil(totalStudents / pageLimit),
@@ -138,7 +190,6 @@ export const getAllStudents = async (req, res) => {
   }
 };
 
-
 // Get Student Details
 export const getStudentById = async (req, res) => {
   try {
@@ -153,7 +204,7 @@ export const getStudentById = async (req, res) => {
 
     const student = await User.findOne({
       _id: id,
-      collegeId: req.user.collegeId,
+      collegeId: req.tenantId,
       role: "student",
       isDeleted: false,
     })
@@ -187,6 +238,8 @@ export const updateStudent = async (req, res) => {
     const { id } = req.params;
     const { name, email, departmentId, status } = req.body;
 
+    const collegeId = req.tenantId;
+
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
@@ -196,7 +249,7 @@ export const updateStudent = async (req, res) => {
 
     const student = await User.findOne({
       _id: id,
-      collegeId: req.user.collegeId,
+      collegeId,
       role: "student",
       isDeleted: false,
     });
@@ -207,6 +260,8 @@ export const updateStudent = async (req, res) => {
         message: "Student not found.",
       });
     }
+
+    let emailChanged = false;
 
     // Validate name
     if (name !== undefined) {
@@ -246,43 +301,47 @@ export const updateStudent = async (req, res) => {
         });
       }
 
-      // If email changes, verification must be repeated
       if (student.email !== normalizedEmail) {
         student.email = normalizedEmail;
         student.isEmailVerified = false;
         student.emailVerificationOtpHash = null;
         student.emailVerificationOtpExpiresAt = null;
+
+        emailChanged = true;
       }
     }
 
     // Validate department
-if (departmentId !== undefined) {
-  if (departmentId === null || departmentId === "") {
-    student.departmentId = null;
-  } else {
-    if (!mongoose.Types.ObjectId.isValid(departmentId)) {
-      return res.status(400).json({
-        success: false,
-        message: "Invalid department ID.",
-      });
+    if (departmentId !== undefined) {
+      if (departmentId === null || departmentId === "") {
+        student.departmentId = null;
+      } else {
+        if (
+          typeof departmentId !== "string" ||
+          !mongoose.Types.ObjectId.isValid(departmentId)
+        ) {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid department ID.",
+          });
+        }
+
+        const department = await Department.findOne({
+          _id: departmentId,
+          collegeId,
+          status: "active",
+        });
+
+        if (!department) {
+          return res.status(404).json({
+            success: false,
+            message: "Department not found or inactive in your college.",
+          });
+        }
+
+        student.departmentId = department._id;
+      }
     }
-
-    const department = await Department.findOne({
-      _id: departmentId,
-      collegeId: req.user.collegeId,
-      status: "active",
-    });
-
-    if (!department) {
-      return res.status(404).json({
-        success: false,
-        message: "Department not found or inactive in your college.",
-      });
-    }
-
-    student.departmentId = department._id;
-  }
-}
 
     // Validate account status
     if (status !== undefined) {
@@ -300,18 +359,30 @@ if (departmentId !== undefined) {
 
     await student.save();
 
+    // Send new OTP if email was changed
+    let emailSent = null;
+
+    if (emailChanged) {
+      emailSent = await sendStudentVerificationOtp(student);
+    }
+
     const updatedStudent = await User.findOne({
-  _id: student._id,
-  collegeId: req.user.collegeId,
-  role: "student",
-  isDeleted: false,
-})
-  .select("name email departmentId status isEmailVerified createdAt")
-  .populate("departmentId", "name code");
+      _id: student._id,
+      collegeId,
+      role: "student",
+      isDeleted: false,
+    })
+      .select("name email departmentId status isEmailVerified createdAt")
+      .populate("departmentId", "name code");
 
     return res.status(200).json({
       success: true,
-      message: "Student updated successfully.",
+      message: emailChanged
+        ? emailSent
+          ? "Student updated successfully. New verification OTP sent."
+          : "Student updated, but verification email could not be sent."
+        : "Student updated successfully.",
+      emailVerificationEmailSent: emailSent,
       student: updatedStudent,
     });
   } catch (error) {
@@ -328,6 +399,8 @@ if (departmentId !== undefined) {
 export const createStudent = async (req, res) => {
   try {
     const { name, email, password, departmentId } = req.body;
+
+    const collegeId = req.tenantId;
 
     if (
       typeof name !== "string" ||
@@ -357,7 +430,6 @@ export const createStudent = async (req, res) => {
       });
     }
 
-    const collegeId = req.user.collegeId;
     const normalizedEmail = email.trim().toLowerCase();
 
     const existingUser = await User.findOne({
@@ -374,7 +446,10 @@ export const createStudent = async (req, res) => {
     let validatedDepartmentId = null;
 
     if (departmentId) {
-      if (!mongoose.Types.ObjectId.isValid(departmentId)) {
+      if (
+        typeof departmentId !== "string" ||
+        !mongoose.Types.ObjectId.isValid(departmentId)
+      ) {
         return res.status(400).json({
           success: false,
           message: "Invalid department ID.",
@@ -408,15 +483,14 @@ export const createStudent = async (req, res) => {
       departmentId: validatedDepartmentId,
     });
 
-    // Generate OTP and send verification email
-const emailSent = await sendStudentVerificationOtp(student);
+    const emailSent = await sendStudentVerificationOtp(student);
 
     return res.status(201).json({
       success: true,
-      message:  emailSent
-    ? "Student created successfully. Verification OTP sent to student email."
-    : "Student created successfully, but verification email could not be sent. Please retry email verification.",
-  emailVerificationEmailSent: emailSent,
+      message: emailSent
+        ? "Student created successfully. Verification OTP sent to student email."
+        : "Student created successfully, but verification email could not be sent. Please retry email verification.",
+      emailVerificationEmailSent: emailSent,
       student: {
         id: student._id,
         name: student.name,
@@ -440,7 +514,7 @@ const emailSent = await sendStudentVerificationOtp(student);
 
     return res.status(500).json({
       success: false,
-      message: "Unable to create student or send verification email.",
+      message: "Unable to create student.",
     });
   }
 };
@@ -450,7 +524,6 @@ export const deleteStudent = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Validate student ID
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
@@ -458,10 +531,9 @@ export const deleteStudent = async (req, res) => {
       });
     }
 
-    // Find student within the logged-in admin's college
     const student = await User.findOne({
       _id: id,
-      collegeId: req.user.collegeId,
+      collegeId: req.tenantId,
       role: "student",
       isDeleted: false,
     });
@@ -473,7 +545,6 @@ export const deleteStudent = async (req, res) => {
       });
     }
 
-    // Soft delete
     student.isDeleted = true;
     await student.save();
 

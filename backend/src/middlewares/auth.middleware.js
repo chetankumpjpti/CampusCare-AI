@@ -1,49 +1,78 @@
+
+import mongoose from "mongoose";
 import { verifyToken } from "../modules/auth/jwt.utils.js";
 import User from "../modules/users/user.model.js";
 
 export const authenticateUser = async (req, res, next) => {
-  try {
-    // Read JWT from HTTP-only cookie
-    const token = req.cookies?.token;
+  // Step 1: Read JWT from HTTP-only cookie
+  const token = req.cookies?.token;
 
-    if (!token) {
+  if (!token) {
+    return res.status(401).json({
+      success: false,
+      message: "Authentication required. Please login.",
+    });
+  }
+
+  // Step 2: Verify JWT
+  let decoded;
+
+  try {
+    decoded = verifyToken(token);
+
+    if (
+      !decoded?.userId ||
+      !mongoose.isValidObjectId(decoded.userId)
+    ) {
       return res.status(401).json({
         success: false,
-        message: "Authentication required. Please login.",
+        message: "Invalid authentication token. Please login again.",
       });
     }
+  } catch (error) {
+    return res.status(401).json({
+      success: false,
+      message: "Invalid or expired token. Please login again.",
+    });
+  }
 
-    // Verify JWT
-    const decoded = verifyToken(token);
+  // Step 3: Fetch latest user information from database
+  try {
+    const user = await User.findOne({
+      _id: decoded.userId,
+      status: "active",
+      isDeleted: { $ne: true },
+    }).select("name email role collegeId departmentId status isDeleted");
 
-    // Fetch latest user information from database
-    const user = await User.findById(decoded.userId)
-      .select("name email role collegeId departmentId status isDeleted");
-
-    // Check whether account exists and is active
-    if (!user || user.status !== "active" || user.isDeleted) {
+    if (!user) {
       return res.status(401).json({
         success: false,
         message: "User not found or account inactive.",
       });
     }
 
-    // Attach latest database information
+    // Step 4: Attach latest database information
     req.user = {
-      userId: user._id,
+      userId: user._id.toString(),
       name: user.name,
       email: user.email,
       role: user.role,
-      collegeId: user.collegeId,
-      departmentId: user.departmentId,
+      collegeId: user.collegeId
+        ? user.collegeId.toString()
+        : null,
+      departmentId: user.departmentId
+        ? user.departmentId.toString()
+        : null,
     };
 
-    next();
-
+    // Step 5: Continue to next middleware/controller
+    return next();
   } catch (error) {
-    return res.status(401).json({
+    console.error("Authentication middleware database error:", error);
+
+    return res.status(500).json({
       success: false,
-      message: "Invalid or expired token. Please login again.",
+      message: "Authentication service temporarily unavailable.",
     });
   }
 };

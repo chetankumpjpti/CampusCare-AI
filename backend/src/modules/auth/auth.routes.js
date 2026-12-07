@@ -30,6 +30,7 @@ router.get("/me", authenticateUser, getCurrentUser);
 router.post(
   "/verify-email",
   authenticateUser,
+  doubleCsrfProtection,
   verifyEmailOtp
 );
 
@@ -37,6 +38,7 @@ router.post(
 router.post(
   "/resend-verification-otp",
   authenticateUser,
+  doubleCsrfProtection,
   resendVerificationOtp
 );
 
@@ -47,7 +49,7 @@ router.get(
   (req, res) => {
     const csrfToken = generateCsrfToken(req, res);
 
-    res.status(200).json({
+    return res.status(200).json({
       success: true,
       csrfToken,
     });

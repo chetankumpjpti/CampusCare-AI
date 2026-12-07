@@ -11,6 +11,7 @@ import {
   getAllDepartments,
   updateDepartment,
   updateDepartmentStatus,
+  createDepartmentHOD,
 } from "./department.controller.js";
 
 const router = express.Router();
@@ -22,6 +23,13 @@ router.use(requireCollegeTenant);
 router.get("/", getAllDepartments);
 
 router.post("/", doubleCsrfProtection, createDepartment);
+
+// Create and assign HOD to a department
+router.post(
+  "/:id/hod",
+  doubleCsrfProtection,
+  createDepartmentHOD
+);
 
 router.patch("/:id", doubleCsrfProtection, updateDepartment);
 

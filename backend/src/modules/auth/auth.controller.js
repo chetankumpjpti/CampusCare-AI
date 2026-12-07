@@ -20,6 +20,14 @@ import {
 
 import { sendVerificationEmail } from "../../utils/email.utils.js";
 
+// Email validation
+const isValidEmail = (email) => {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+};
+
+// MongoDB duplicate key error
+const isDuplicateKeyError = (error) => error?.code === 11000;
+
 // Generate and Send Email Verification OTP
 const sendEmailVerificationOtp = async (user) => {
   const otp = generateEmailOtp();
@@ -49,10 +57,27 @@ export const registerUser = async (req, res) => {
       departmentId,
     } = req.body;
 
-    if (!name || !email || !password || !collegeId) {
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof password !== "string" ||
+      !password ||
+      !collegeId
+    ) {
       return res.status(400).json({
         success: false,
         message: "Please provide all required fields.",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!isValidEmail(normalizedEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid email address.",
       });
     }
 
@@ -73,6 +98,7 @@ export const registerUser = async (req, res) => {
     const college = await College.findOne({
       _id: collegeId,
       status: "active",
+      isDeleted: { $ne: true },
     });
 
     if (!college) {
@@ -81,8 +107,6 @@ export const registerUser = async (req, res) => {
         message: "College not found or inactive.",
       });
     }
-
-    const normalizedEmail = email.trim().toLowerCase();
 
     const existingUser = await User.findOne({
       email: normalizedEmail,
@@ -95,6 +119,8 @@ export const registerUser = async (req, res) => {
       });
     }
 
+    let validDepartmentId = null;
+
     if (departmentId) {
       if (!mongoose.isValidObjectId(departmentId)) {
         return res.status(400).json({
@@ -105,7 +131,7 @@ export const registerUser = async (req, res) => {
 
       const department = await Department.findOne({
         _id: departmentId,
-        collegeId,
+        collegeId: college._id,
         status: "active",
       });
 
@@ -115,6 +141,8 @@ export const registerUser = async (req, res) => {
           message: "Invalid department for this college.",
         });
       }
+
+      validDepartmentId = department._id;
     }
 
     const passwordHash = await hashPassword(password);
@@ -124,16 +152,18 @@ export const registerUser = async (req, res) => {
       email: normalizedEmail,
       passwordHash,
       role: "student",
-      collegeId,
-      departmentId: departmentId || null,
+      collegeId: college._id,
+      departmentId: validDepartmentId,
     });
 
-    // Send verification OTP
-    await sendEmailVerificationOtp(user);
+    const emailSent = await sendEmailVerificationOtp(user);
 
     return res.status(201).json({
       success: true,
-      message: "Registration successful. Verification OTP sent to your email.",
+      message: emailSent
+        ? "Registration successful. Verification OTP sent to your email."
+        : "Registration successful, but verification email could not be sent. Please request a new OTP.",
+      emailSent,
       user: {
         id: user._id,
         name: user.name,
@@ -147,9 +177,16 @@ export const registerUser = async (req, res) => {
   } catch (error) {
     console.error("Registration Error:", error);
 
+    if (isDuplicateKeyError(error)) {
+      return res.status(409).json({
+        success: false,
+        message: "Email is already registered.",
+      });
+    }
+
     return res.status(500).json({
       success: false,
-      message: "Registration or verification email sending failed.",
+      message: "Unable to complete registration.",
     });
   }
 };
@@ -159,15 +196,29 @@ export const loginUser = async (req, res) => {
   try {
     const { email, password } = req.body;
 
-    if (!email || !password) {
+    if (
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof password !== "string" ||
+      !password
+    ) {
       return res.status(400).json({
         success: false,
         message: "Email and password are required.",
       });
     }
 
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!isValidEmail(normalizedEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid email address.",
+      });
+    }
+
     const user = await User.findOne({
-      email: email.trim().toLowerCase(),
+      email: normalizedEmail,
     }).select("+passwordHash");
 
     if (!user || user.isDeleted) {
@@ -202,6 +253,7 @@ export const loginUser = async (req, res) => {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
+      path: "/",
       maxAge: 24 * 60 * 60 * 1000,
     });
 
@@ -223,7 +275,7 @@ export const loginUser = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Internal server error.",
+      message: "Unable to login.",
     });
   }
 };
@@ -257,7 +309,7 @@ export const getCurrentUser = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Internal server error.",
+      message: "Unable to fetch current user.",
     });
   }
 };
@@ -267,7 +319,10 @@ export const verifyEmailOtp = async (req, res) => {
   try {
     const { otp } = req.body;
 
-    if (!otp || !/^\d{6}$/.test(String(otp))) {
+    if (
+      (typeof otp !== "string" && typeof otp !== "number") ||
+      !/^\d{6}$/.test(String(otp))
+    ) {
       return res.status(400).json({
         success: false,
         message: "Please provide a valid 6-digit OTP.",
@@ -278,10 +333,10 @@ export const verifyEmailOtp = async (req, res) => {
       "+emailVerificationOtpHash +emailVerificationOtpExpiresAt"
     );
 
-    if (!user || user.isDeleted) {
+    if (!user || user.isDeleted || user.status !== "active") {
       return res.status(404).json({
         success: false,
-        message: "User not found.",
+        message: "Active user not found.",
       });
     }
 
@@ -338,7 +393,6 @@ export const verifyEmailOtp = async (req, res) => {
   }
 };
 
-
 // Resend Email Verification OTP
 export const resendVerificationOtp = async (req, res) => {
   try {
@@ -346,10 +400,10 @@ export const resendVerificationOtp = async (req, res) => {
       "+emailVerificationOtpHash +emailVerificationOtpExpiresAt"
     );
 
-    if (!user || user.isDeleted) {
+    if (!user || user.isDeleted || user.status !== "active") {
       return res.status(404).json({
         success: false,
-        message: "User not found.",
+        message: "Active user not found.",
       });
     }
 
@@ -360,7 +414,6 @@ export const resendVerificationOtp = async (req, res) => {
       });
     }
 
-    // Generate a fresh OTP and replace the previous OTP
     const emailSent = await sendEmailVerificationOtp(user);
 
     if (!emailSent) {
@@ -383,7 +436,6 @@ export const resendVerificationOtp = async (req, res) => {
     });
   }
 };
-
 
 // Logout User
 export const logoutUser = (req, res) => {

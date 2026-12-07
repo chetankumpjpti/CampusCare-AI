@@ -13,6 +13,7 @@ const messageSchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
+      maxlength: 10000,
     },
   },
   {
@@ -26,20 +27,19 @@ const aiChatSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      index: true,
     },
 
     collegeId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "College",
       required: true,
-      index: true,
     },
 
     title: {
       type: String,
       default: "New Chat",
       trim: true,
+      maxlength: 60,
     },
 
     messages: {
@@ -52,6 +52,7 @@ const aiChatSchema = new mongoose.Schema(
   }
 );
 
+// Optimized index for user and college chat queries
 aiChatSchema.index({
   userId: 1,
   collegeId: 1,

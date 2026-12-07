@@ -2,7 +2,6 @@
 import mongoose from "mongoose";
 import { generateAIResponse } from "./ai.service.js";
 
-
 import {
   createChat,
   getUserChats,
@@ -11,15 +10,16 @@ import {
   deleteChat,
 } from "./ai.chat.service.js";
 
+// Maximum conversation history sent to AI
+const MAX_HISTORY_MESSAGES = 20;
 
-
+// Chat with AI
 export const chatWithAI = async (req, res) => {
   try {
     const { prompt, chatId } = req.body;
 
     // Validate prompt
     if (
-      !prompt ||
       typeof prompt !== "string" ||
       !prompt.trim()
     ) {
@@ -29,7 +29,9 @@ export const chatWithAI = async (req, res) => {
       });
     }
 
-    if (prompt.length > 2000) {
+    const cleanPrompt = prompt.trim();
+
+    if (cleanPrompt.length > 2000) {
       return res.status(400).json({
         success: false,
         message: "Prompt cannot exceed 2000 characters.",
@@ -39,8 +41,15 @@ export const chatWithAI = async (req, res) => {
     const userId = req.user.userId;
     const collegeId = req.tenantId;
 
-    // Validate chat ID format
-    if (chatId && !mongoose.isValidObjectId(chatId)) {
+    // Validate chat ID
+    if (
+      chatId !== undefined &&
+      chatId !== null &&
+      (
+        typeof chatId !== "string" ||
+        !mongoose.isValidObjectId(chatId)
+      )
+    ) {
       return res.status(400).json({
         success: false,
         message: "Invalid chat ID format.",
@@ -49,7 +58,7 @@ export const chatWithAI = async (req, res) => {
 
     let existingChat = null;
 
-    // Verify existing chat ownership
+    // Verify chat ownership and college access
     if (chatId) {
       existingChat = await getChatById(
         chatId,
@@ -65,50 +74,60 @@ export const chatWithAI = async (req, res) => {
       }
     }
 
-    // Prepare previous conversation history
+    // Limit previous conversation history
     const conversationHistory = existingChat
-      ? existingChat.messages.map((message) => ({
-          role: message.role,
-          content: message.content,
-        }))
+      ? existingChat.messages
+          .slice(-MAX_HISTORY_MESSAGES)
+          .map((message) => ({
+            role: message.role,
+            content: message.content,
+          }))
       : [];
 
-    // Generate AI response with conversation context
+    // Generate AI response
     const result = await generateAIResponse(
-      prompt.trim(),
+      cleanPrompt,
       conversationHistory
     );
 
+    if (
+      !result ||
+      typeof result.response !== "string" ||
+      !result.response.trim()
+    ) {
+      throw new Error("AI response generation failed.");
+    }
+
     let chat;
 
-    // Save messages in existing chat
     if (chatId) {
       chat = await saveChatMessages(
         chatId,
         userId,
         collegeId,
-        prompt.trim(),
+        cleanPrompt,
         result.response
       );
     } else {
-      // Create new chat
       chat = await createChat(
         userId,
         collegeId,
-        prompt.trim()
+        cleanPrompt
       );
 
-      chat = await saveChatMessages(
-        chat._id,
-        userId,
-        collegeId,
-        prompt.trim(),
-        result.response
-      );
+      if (chat) {
+        chat = await saveChatMessages(
+          chat._id,
+          userId,
+          collegeId,
+          cleanPrompt,
+          result.response
+        );
+      }
     }
 
     if (!chat) {
-      return res.status(404).json({
+      return res.status(500).json({
         success: false,
         message: "Unable to save chat messages.",
       });
@@ -125,17 +144,16 @@ export const chatWithAI = async (req, res) => {
         messages: chat.messages,
       },
     });
+
   } catch (error) {
     console.error("AI Controller Error:", error.message);
 
-    return res.status(503).json({
+    return res.status(500).json({
       success: false,
-      message: error.message || "AI service is currently unavailable.",
+      message: "Unable to process your AI request. Please try again later.",
     });
   }
 };
-
-
 
 // Get all chats of logged-in user
 export const getMyChats = async (req, res) => {
@@ -150,6 +168,7 @@ export const getMyChats = async (req, res) => {
       message: "Chat history fetched successfully.",
       data: chats,
     });
+
   } catch (error) {
     console.error("Get Chats Error:", error.message);
 
@@ -164,6 +183,14 @@ export const getMyChats = async (req, res) => {
 export const getMyChatById = async (req, res) => {
   try {
     const { chatId } = req.params;
+
+    // Validate chat ID
+    if (!mongoose.isValidObjectId(chatId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid chat ID format.",
+      });
+    }
 
     const chat = await getChatById(
       chatId,
@@ -183,6 +210,7 @@ export const getMyChatById = async (req, res) => {
       message: "Chat fetched successfully.",
       data: chat,
     });
+
   } catch (error) {
     console.error("Get Chat Error:", error.message);
 
@@ -193,6 +221,7 @@ export const getMyChatById = async (req, res) => {
   }
 };
 
+// Delete user's own chat
 export const deleteMyChat = async (req, res) => {
   try {
     const { chatId } = req.params;
@@ -204,13 +233,10 @@ export const deleteMyChat = async (req, res) => {
       });
     }
 
-    const userId = req.user.userId;
-    const collegeId = req.tenantId;
-
     const chat = await deleteChat(
       chatId,
-      userId,
-      collegeId
+      req.user.userId,
+      req.tenantId
     );
 
     if (!chat) {
@@ -224,6 +250,7 @@ export const deleteMyChat = async (req, res) => {
       success: true,
       message: "Chat deleted successfully.",
     });
+
   } catch (error) {
     console.error("Delete Chat Error:", error.message);
 
