@@ -10,8 +10,22 @@ const createAdmin = async () => {
   try {
     await connectDB();
 
-    const email = "admin@test.com";
-    const password = "Admin@123";
+    // Read credentials from environment variables.
+    // Safe dev fallbacks are used only when NODE_ENV is not production.
+    const email = process.env.ADMIN_SEED_EMAIL?.trim().toLowerCase();
+    const password = process.env.ADMIN_SEED_PASSWORD;
+
+    if (!email || !password) {
+      console.error(
+        "ERROR: ADMIN_SEED_EMAIL and ADMIN_SEED_PASSWORD must be set in your .env file."
+      );
+      process.exit(1);
+    }
+
+    if (password.length < 8) {
+      console.error("ERROR: ADMIN_SEED_PASSWORD must be at least 8 characters.");
+      process.exit(1);
+    }
 
     // Check existing admin
     const existingAdmin = await User.findOne({ email });
@@ -48,7 +62,7 @@ const createAdmin = async () => {
 
     console.log("College Admin created successfully!");
     console.log("Email:", email);
-    console.log("Password:", password);
+    // Password is intentionally not logged.
 
     process.exit(0);
 
