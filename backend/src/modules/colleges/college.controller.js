@@ -1,6 +1,7 @@
 
 import mongoose from "mongoose";
 import College from "./college.model.js";
+import { logAudit } from "../audit/audit.service.js";
 
 // Allowed college statuses
 const ALLOWED_STATUSES = ["active", "inactive", "suspended"];
@@ -55,6 +56,15 @@ export const createCollege = async (req, res) => {
       email: email?.trim().toLowerCase() || "",
       phone: phone?.trim() || "",
       address: address?.trim() || "",
+    });
+
+    logAudit(req, {
+      action: "college.create",
+      targetType: "college",
+      targetId: college._id,
+      targetName: college.name,
+      description: `College created with code ${normalizedCode}`,
+      metadata: { code: normalizedCode },
     });
 
     return res.status(201).json({
@@ -234,6 +244,15 @@ export const updateCollege = async (req, res) => {
       });
     }
 
+    logAudit(req, {
+      action: "college.update",
+      targetType: "college",
+      targetId: college._id,
+      targetName: college.name,
+      description: `College details updated (${Object.keys(updateData).join(", ")})`,
+      metadata: { changedFields: Object.keys(updateData) },
+    });
+
     return res.status(200).json({
       success: true,
       message: "College updated successfully.",
@@ -297,6 +316,15 @@ export const updateCollegeStatus = async (req, res) => {
       });
     }
 
+    logAudit(req, {
+      action: "college.status_change",
+      targetType: "college",
+      targetId: college._id,
+      targetName: college.name,
+      description: `College status changed to ${status}`,
+      metadata: { to: status },
+    });
+
     return res.status(200).json({
       success: true,
       message: "College status updated successfully.",
@@ -347,6 +375,15 @@ export const deleteCollege = async (req, res) => {
         message: "College not found.",
       });
     }
+
+    logAudit(req, {
+      action: "college.delete",
+      targetType: "college",
+      targetId: college._id,
+      targetName: college.name,
+      description: "College soft deleted",
+      metadata: { softDelete: true },
+    });
 
     return res.status(200).json({
       success: true,

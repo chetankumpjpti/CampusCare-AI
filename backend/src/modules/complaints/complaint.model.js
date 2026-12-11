@@ -1,3 +1,4 @@
+
 import mongoose from "mongoose";
 
 const complaintSchema = new mongoose.Schema(
@@ -63,6 +64,31 @@ const complaintSchema = new mongoose.Schema(
       ref: "Department",
       default: null,
     },
+
+    // Complaint Assignment
+    assignedTo: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    assignedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "User",
+      default: null,
+    },
+
+    assignedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // Faculty Resolution Remarks
+    resolutionRemarks: {
+      type: String,
+      trim: true,
+      default: "",
+    },
   },
   {
     timestamps: true,
@@ -74,6 +100,19 @@ complaintSchema.index({
   collegeId: 1,
   status: 1,
   createdAt: -1,
+});
+
+complaintSchema.index({
+  collegeId: 1,
+  assignedTo: 1,
+  status: 1,
+  createdAt: -1,
+});
+
+complaintSchema.index({
+  collegeId: 1,
+  departmentId: 1,
+  status: 1,
 });
 
 const Complaint = mongoose.model(

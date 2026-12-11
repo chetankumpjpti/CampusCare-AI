@@ -6,7 +6,8 @@
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1",
     "dev": "nodemon src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "seed:demo": "DEMO_SEED_ENABLED=true node src/seeders/demoSeed.js"
   },
   "keywords": [],
   "author": "",
@@ -21,8 +22,11 @@
     "express": "^5.3.0",
     "helmet": "^8.3.0",
     "jsonwebtoken": "^9.0.3",
+    "mammoth": "^1.13.1",
     "mongoose": "^9.13.2",
-    "nodemailer": "^10.6.3"
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.3",
+    "pdf-parse": "^1.1.1"
   },
   "devDependencies": {
     "nodemon": "^3.1.14"

@@ -14,6 +14,7 @@ import aiRoutes from "./modules/ai/ai.routes.js";
 import collegeRoutes from "./modules/colleges/college.routes.js";
 import adminRoutes from "./modules/admins/admin.routes.js";
 import userRoutes from "./modules/users/user.routes.js";
+import auditRoutes from "./modules/audit/audit.routes.js";
 
 const app = express();
 
@@ -70,6 +71,9 @@ app.use("/api/colleges", collegeRoutes);
 
 // Admin Management Routes
 app.use("/api/admins", adminRoutes);
+
+// Audit Log Routes
+app.use("/api/audit", auditRoutes);
 
 // AI Routes
 app.use("/api/ai", aiRoutes);

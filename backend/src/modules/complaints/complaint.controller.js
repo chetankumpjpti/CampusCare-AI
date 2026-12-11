@@ -1,6 +1,8 @@
 
 import Complaint from "./complaint.model.js";
 import { buildTenantFilter } from "../../utils/tenant.utils.js";
+import { logAudit } from "../audit/audit.service.js";
+import { sendComplaintAcknowledgementEmail } from "../../utils/email.utils.js";
 import mongoose from "mongoose";
 import User from "../users/user.model.js";
 import Department from "../departments/department.model.js";
@@ -25,6 +27,23 @@ export const createComplaint = async (req, res) => {
       collegeId: req.tenantId,
       departmentId: req.user.departmentId || null,
     });
+
+    logAudit(req, {
+      action: "complaint.create",
+      targetType: "complaint",
+      targetId: complaint._id,
+      targetName: complaint.title,
+      description: "New complaint submitted",
+      metadata: { category: complaint.category },
+    });
+
+    // Fire-safe acknowledgement email: helper catches its own errors
+    // and never throws, so a delivery failure cannot fail this request.
+    await sendComplaintAcknowledgementEmail(
+      req.user.email,
+      req.user.name,
+      complaint
+    );
 
     return res.status(201).json({
       success: true,
@@ -94,7 +113,7 @@ export const getComplaintById = async (req, res) => {
         _id: id,
         studentId: req.user.userId,
       })
-    );
+    ).populate("assignedTo", "name");
 
     if (!complaint) {
       return res.status(404).json({
@@ -207,6 +226,7 @@ export const getAllComplaints = async (req, res) => {
     const [complaints, totalComplaints] = await Promise.all([
       Complaint.find(tenantFilter)
         .populate("studentId", "name email")
+        .populate("assignedTo", "name")
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
@@ -272,19 +292,34 @@ export const updateComplaintStatus = async (req, res) => {
       });
     }
 
-    // Update only within Admin's college
+    // Capture previous status, then update only within Admin's college
+    const existingComplaint = await Complaint.findOne(
+      buildTenantFilter(req, { _id: id })
+    ).select("status");
+
+    if (!existingComplaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found",
+      });
+    }
+
+    const previousStatus = existingComplaint.status;
+
     const complaint = await Complaint.findOneAndUpdate(
       buildTenantFilter(req, { _id: id }),
       { status },
       { returnDocument: "after", runValidators: true }
     );
 
-    if (!complaint) {
-      return res.status(404).json({
-        success: false,
-        message: "Complaint not found",
-      });
-    }
+    logAudit(req, {
+      action: "complaint.status_change",
+      targetType: "complaint",
+      targetId: complaint._id,
+      targetName: complaint.title,
+      description: `Complaint status changed from ${previousStatus} to ${status}`,
+      metadata: { from: previousStatus, to: status },
+    });
 
     return res.status(200).json({
       success: true,
@@ -333,19 +368,34 @@ export const updateComplaintPriority = async (req, res) => {
       });
     }
 
-    // Update only within Admin's college
+    // Capture previous priority, then update only within Admin's college
+    const existingComplaint = await Complaint.findOne(
+      buildTenantFilter(req, { _id: id })
+    ).select("priority title");
+
+    if (!existingComplaint) {
+      return res.status(404).json({
+        success: false,
+        message: "Complaint not found",
+      });
+    }
+
+    const previousPriority = existingComplaint.priority;
+
     const complaint = await Complaint.findOneAndUpdate(
       buildTenantFilter(req, { _id: id }),
       { priority },
       { returnDocument: "after", runValidators: true }
     );
 
-    if (!complaint) {
-      return res.status(404).json({
-        success: false,
-        message: "Complaint not found",
-      });
-    }
+    logAudit(req, {
+      action: "complaint.priority_change",
+      targetType: "complaint",
+      targetId: complaint._id,
+      targetName: complaint.title,
+      description: `Complaint priority changed from ${previousPriority} to ${priority}`,
+      metadata: { from: previousPriority, to: priority },
+    });
 
     return res.status(200).json({
       success: true,
@@ -509,7 +559,7 @@ export const assignComplaint = async (req, res) => {
       role: "faculty",
       status: "active",
       isDeleted: { $ne: true },
-    }).select("_id departmentId");
+    }).select("_id name departmentId");
 
     if (!faculty || !faculty.departmentId) {
       return res.status(400).json({
@@ -559,12 +609,28 @@ export const assignComplaint = async (req, res) => {
       });
     }
 
+    // Capture previous assignment for audit metadata
+    const previousAssignedTo = complaint.assignedTo;
+
     complaint.departmentId = faculty.departmentId;
     complaint.assignedTo = faculty._id;
     complaint.assignedBy = req.user.userId;
     complaint.assignedAt = new Date();
 
     await complaint.save();
+
+    logAudit(req, {
+      action: "complaint.assign",
+      targetType: "complaint",
+      targetId: complaint._id,
+      targetName: complaint.title,
+      description: `Complaint assigned to faculty ${faculty.name}`,
+      metadata: {
+        facultyId: faculty._id,
+        facultyName: faculty.name,
+        previousAssigneeId: previousAssignedTo || null,
+      },
+    });
 
     return res.status(200).json({
       success: true,
@@ -610,12 +676,14 @@ export const getFacultyAssignedComplaints = async (req, res) => {
 };
 
 
-// Faculty - Update Status of Own Assigned Complaint
+
+ // Faculty - Update Status and Resolution Remarks
 export const updateFacultyComplaintStatus = async (req, res) => {
   try {
     const { id } = req.params;
-    const { status } = req.body;
+    const { status, resolutionRemarks } = req.body;
 
+    // Validate Complaint ID
     if (!mongoose.Types.ObjectId.isValid(id)) {
       return res.status(400).json({
         success: false,
@@ -623,6 +691,7 @@ export const updateFacultyComplaintStatus = async (req, res) => {
       });
     }
 
+    // Validate Status
     if (!["in_progress", "resolved"].includes(status)) {
       return res.status(400).json({
         success: false,
@@ -630,6 +699,27 @@ export const updateFacultyComplaintStatus = async (req, res) => {
       });
     }
 
+    // Resolution remarks required when resolving
+    if (status === "resolved") {
+      if (
+        typeof resolutionRemarks !== "string" ||
+        !resolutionRemarks.trim()
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Resolution remarks are required to resolve a complaint.",
+        });
+      }
+
+      if (resolutionRemarks.trim().length > 1000) {
+        return res.status(400).json({
+          success: false,
+          message: "Resolution remarks cannot exceed 1000 characters.",
+        });
+      }
+    }
+
+    // Find only Faculty's own assigned complaint
     const complaint = await Complaint.findOne({
       _id: id,
       collegeId: req.tenantId,
@@ -650,12 +740,40 @@ export const updateFacultyComplaintStatus = async (req, res) => {
       });
     }
 
+    if (complaint.status === "resolved") {
+      return res.status(400).json({
+        success: false,
+        message: "Resolved complaints cannot be updated again.",
+      });
+    }
+
+    // Capture previous status for audit metadata
+    const previousStatus = complaint.status;
+
+    // Update status and remarks
     complaint.status = status;
+
+    if (status === "resolved") {
+      complaint.resolutionRemarks = resolutionRemarks.trim();
+    }
+
     await complaint.save();
+
+    logAudit(req, {
+      action: "complaint.faculty_status_change",
+      targetType: "complaint",
+      targetId: complaint._id,
+      targetName: complaint.title,
+      description: `Assigned complaint status changed from ${previousStatus} to ${status}`,
+      metadata: { from: previousStatus, to: status },
+    });
 
     return res.status(200).json({
       success: true,
-      message: "Complaint status updated successfully.",
+      message:
+        status === "resolved"
+          ? "Complaint resolved successfully with remarks."
+          : "Complaint status updated successfully.",
       complaint,
     });
   } catch (error) {
@@ -667,6 +785,7 @@ export const updateFacultyComplaintStatus = async (req, res) => {
     });
   }
 };
+
 
 
  

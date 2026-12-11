@@ -49,4 +49,12 @@ export const complaintService = {
     );
     return response.data;
   },
+
+  assignComplaint: async (id, data) => {
+    const response = await api.post(
+      `/complaints/admin/${id}/assign`,
+      data
+    );
+    return response.data;
+  },
 };

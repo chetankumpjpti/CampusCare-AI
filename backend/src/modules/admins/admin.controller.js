@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import User from "../users/user.model.js";
 import College from "../colleges/college.model.js";
 import { hashPassword } from "../auth/password.utils.js";
+import { logAudit } from "../audit/audit.service.js";
 
 // Create College Admin
 export const createAdmin = async (req, res) => {
@@ -73,6 +74,15 @@ export const createAdmin = async (req, res) => {
       role: "college_admin",
       collegeId: college._id,
       status: "active",
+    });
+
+    logAudit(req, {
+      action: "admin.create",
+      targetType: "admin",
+      targetId: admin._id,
+      targetName: admin.name,
+      description: `College Admin created for ${college.name}`,
+      metadata: { collegeId: college._id },
     });
 
     return res.status(201).json({
@@ -258,6 +268,19 @@ export const updateAdmin = async (req, res) => {
     await admin.save();
     await admin.populate("collegeId", "name code status");
 
+    logAudit(req, {
+      action: "admin.update",
+      targetType: "admin",
+      targetId: admin._id,
+      targetName: admin.name,
+      description: "College Admin details updated",
+      metadata: {
+        name: name !== undefined,
+        email: email !== undefined,
+        collegeId: collegeId !== undefined,
+      },
+    });
+
     return res.status(200).json({
       success: true,
       message: "College Admin updated successfully.",
@@ -318,6 +341,15 @@ export const updateAdminStatus = async (req, res) => {
     admin.status = status;
     await admin.save();
 
+    logAudit(req, {
+      action: "admin.status_change",
+      targetType: "admin",
+      targetId: admin._id,
+      targetName: admin.name,
+      description: `College Admin status changed to ${status}`,
+      metadata: { to: status },
+    });
+
     return res.status(200).json({
       success: true,
       message: "Admin status updated successfully.",
@@ -376,6 +408,15 @@ export const deleteAdmin = async (req, res) => {
         message: "College Admin not found.",
       });
     }
+
+    logAudit(req, {
+      action: "admin.delete",
+      targetType: "admin",
+      targetId: admin._id,
+      targetName: admin.name,
+      description: "College Admin soft deleted",
+      metadata: { softDelete: true },
+    });
 
     return res.status(200).json({
       success: true,

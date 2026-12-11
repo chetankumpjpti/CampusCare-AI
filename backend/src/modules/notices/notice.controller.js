@@ -4,6 +4,7 @@ import Notice from "./notice.model.js";
 import User from "../users/user.model.js";
 import Notification from "../notifications/notification.model.js";
 import Department from "../departments/department.model.js";
+import { logAudit } from "../audit/audit.service.js";
 
 const ALLOWED_AUDIENCES = [
   "student",
@@ -183,6 +184,15 @@ export const createNotice = async (req, res) => {
       authorId: req.user.userId,
       collegeId,
       status: "draft",
+    });
+
+    logAudit(req, {
+      action: "notice.create",
+      targetType: "notice",
+      targetId: notice._id,
+      targetName: notice.title,
+      description: `Notice created as draft (category: ${category})`,
+      metadata: { category, status: "draft" },
     });
 
     return res.status(201).json({
@@ -420,6 +430,15 @@ export const publishNotice = async (req, res) => {
         }))
       );
     }
+
+    logAudit(req, {
+      action: "notice.publish",
+      targetType: "notice",
+      targetId: publishedNotice._id,
+      targetName: publishedNotice.title,
+      description: `Notice published (${recipients.length} recipients notified)`,
+      metadata: { recipientCount: recipients.length },
+    });
 
     return res.status(200).json({
       success: true,

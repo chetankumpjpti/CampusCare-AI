@@ -68,6 +68,8 @@ export default function LoginPage() {
         router.push("/admin");
       } else if (user.role === "platform_super_admin") {
         router.push("/super-admin");
+      } else if (user.role === "auditor") {
+        router.push("/auditor");
       } else {
         await Swal.fire({
           icon: "warning",
@@ -247,7 +249,18 @@ export default function LoginPage() {
               Your account is protected with secure authentication.
             </div>
 
-            <p className="mt-10 text-center text-xs text-slate-400">
+            <p className="mt-5 text-center text-sm text-slate-500">
+              New student?{" "}
+              <button
+                type="button"
+                onClick={() => router.push("/register")}
+                className="font-semibold text-blue-700 transition hover:text-blue-900 hover:underline"
+              >
+                Create an account
+              </button>
+            </p>
+
+            <p className="mt-5 text-center text-xs text-slate-400">
               CampusCare AI · Smart Campus Management Platform
             </p>
           </div>

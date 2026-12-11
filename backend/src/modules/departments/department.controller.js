@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import Department from "./department.model.js";
 import User from "../users/user.model.js";
 import { hashPassword } from "../auth/password.utils.js";
+import { logAudit } from "../audit/audit.service.js";
 
 // Create Department
 export const createDepartment = async (req, res) => {
@@ -53,6 +54,15 @@ export const createDepartment = async (req, res) => {
       collegeId,
     });
 
+    logAudit(req, {
+      action: "department.create",
+      targetType: "department",
+      targetId: department._id,
+      targetName: department.name,
+      description: `Department created with code ${normalizedCode}`,
+      metadata: { code: normalizedCode },
+    });
+
     return res.status(201).json({
       success: true,
       message: "Department created successfully.",
@@ -75,14 +85,15 @@ export const createDepartment = async (req, res) => {
   }
 };
 
-// Get All Active Departments of Logged-in College
+
+// Get All Departments of Logged-in College (College Admin)
 export const getAllDepartments = async (req, res) => {
   try {
     const departments = await Department.find({
       collegeId: req.tenantId,
-      status: "active",
     })
-      .select("name code description")
+      .select("name code description status hodId")
+      .populate("hodId", "name email")
       .sort({ name: 1 })
       .lean();
 
@@ -100,6 +111,7 @@ export const getAllDepartments = async (req, res) => {
     });
   }
 };
+
 
 // Update Department
 export const updateDepartment = async (req, res) => {
@@ -197,6 +209,19 @@ export const updateDepartment = async (req, res) => {
 
     await department.save();
 
+    logAudit(req, {
+      action: "department.update",
+      targetType: "department",
+      targetId: department._id,
+      targetName: department.name,
+      description: "Department details updated",
+      metadata: {
+        name: name !== undefined,
+        code: code !== undefined,
+        description: description !== undefined,
+      },
+    });
+
     return res.status(200).json({
       success: true,
       message: "Department updated successfully.",
@@ -239,7 +264,22 @@ export const updateDepartmentStatus = async (req, res) => {
       });
     }
 
-    const department = await Department.findOneAndUpdate(
+    // Fetch first to capture previous status
+    const department = await Department.findOne({
+      _id: id,
+      collegeId: req.tenantId,
+    });
+
+    if (!department) {
+      return res.status(404).json({
+        success: false,
+        message: "Department not found.",
+      });
+    }
+
+    const previousStatus = department.status;
+
+    const updatedDepartment = await Department.findOneAndUpdate(
       {
         _id: id,
         collegeId: req.tenantId,
@@ -251,17 +291,19 @@ export const updateDepartmentStatus = async (req, res) => {
       }
     );
 
-    if (!department) {
-      return res.status(404).json({
-        success: false,
-        message: "Department not found.",
-      });
-    }
+    logAudit(req, {
+      action: "department.status_change",
+      targetType: "department",
+      targetId: updatedDepartment._id,
+      targetName: updatedDepartment.name,
+      description: `Department status changed from ${previousStatus} to ${status}`,
+      metadata: { from: previousStatus, to: status },
+    });
 
     return res.status(200).json({
       success: true,
       message: "Department status updated successfully.",
-      department,
+      department: updatedDepartment,
     });
   } catch (error) {
     console.error("Update department status error:", error);
@@ -346,6 +388,15 @@ export const createDepartmentHOD = async (req, res) => {
 
     department.hodId = hod._id;
     await department.save();
+
+    logAudit(req, {
+      action: "department.hod_assign",
+      targetType: "department",
+      targetId: department._id,
+      targetName: department.name,
+      description: `HOD ${hod.name} assigned to department`,
+      metadata: { hodId: hod._id, hodName: hod.name },
+    });
 
     return res.status(201).json({
       success: true,

@@ -2,19 +2,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
 
 import {
-  GraduationCap,
-  LayoutDashboard,
-  Building2,
   Users,
   PlusCircle,
   RefreshCw,
-  LogOut,
-  Menu,
-  X,
   Search,
   MoreVertical,
   Eye,
@@ -28,14 +22,11 @@ import api from "@/lib/api";
 
 export default function AdminsPage() {
   const router = useRouter();
-  const pathname = usePathname();
 
-  const [admin, setAdmin] = useState(null);
   const [admins, setAdmins] = useState([]);
   const [loading, setLoading] = useState(true);
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [search, setSearch] = useState("");
-  const [mobileMenu, setMobileMenu] = useState(false);
   const [openActionMenuId, setOpenActionMenuId] = useState(null);
 
   // Fetch Admins
@@ -82,7 +73,12 @@ export default function AdminsPage() {
     const verifyAdmin = async () => {
       try {
         const response = await api.get("/auth/me");
-        const user = response.data.user;
+
+        const user =
+          response.data.user ||
+          response.data.data?.user ||
+          response.data.data ||
+          response.data;
 
         if (user?.role !== "platform_super_admin") {
           await Swal.fire({
@@ -96,7 +92,6 @@ export default function AdminsPage() {
           return;
         }
 
-        setAdmin(user);
         await fetchAdmins();
       } catch (error) {
         console.error("Admin verification error:", error);
@@ -111,23 +106,8 @@ export default function AdminsPage() {
 
   // Navigation
   const navigateTo = (route) => {
-    setMobileMenu(false);
     setOpenActionMenuId(null);
     router.push(route);
-  };
-
-  // Sidebar Active Class
-  const getNavClass = (route) => {
-    const isActive =
-      route === "/super-admin"
-        ? pathname === "/super-admin"
-        : pathname === route || pathname.startsWith(`${route}/`);
-
-    return `mb-2 flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm transition ${
-      isActive
-        ? "bg-indigo-50 font-semibold text-indigo-700"
-        : "font-medium text-slate-500 hover:bg-slate-50 hover:text-slate-800"
-    }`;
   };
 
   // Search Admins
@@ -264,34 +244,6 @@ export default function AdminsPage() {
     }
   };
 
-  // Logout
-  const handleLogout = async () => {
-    const result = await Swal.fire({
-      title: "Logout?",
-      text: "Are you sure you want to logout?",
-      icon: "warning",
-      showCancelButton: true,
-      confirmButtonText: "Logout",
-      cancelButtonText: "Cancel",
-      confirmButtonColor: "#dc2626",
-    });
-
-    if (!result.isConfirmed) return;
-
-    try {
-      await api.post("/auth/logout");
-      router.replace("/");
-    } catch (error) {
-      Swal.fire({
-        icon: "error",
-        title: "Logout Failed",
-        text:
-          error.response?.data?.message ||
-          "Please try again.",
-      });
-    }
-  };
-
   // Statistics
   const activeCount = admins.filter(
     (item) => item.status === "active"
@@ -307,7 +259,7 @@ export default function AdminsPage() {
 
   if (checkingAuth) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
+      <div className="flex min-h-[60vh] items-center justify-center">
         <div className="text-center">
           <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
           <p className="mt-4 text-sm font-medium text-slate-500">
@@ -319,141 +271,91 @@ export default function AdminsPage() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="mx-auto max-w-7xl">
 
-      {/* Mobile Overlay */}
-      {mobileMenu && (
-        <div
-          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
-          onClick={() => setMobileMenu(false)}
-        />
-      )}
+      {/* Page Heading */}
+      <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-900">
+            Admin Management
+          </h1>
 
-      {/* Sidebar */}
-      <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col border-r border-slate-200 bg-white transition-transform duration-300 lg:translate-x-0 ${
-          mobileMenu ? "translate-x-0" : "-translate-x-full"
-        }`}
-      >
-        {/* Logo */}
-        <div className="flex h-20 items-center justify-between border-b border-slate-100 px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600 text-white">
-              <GraduationCap size={24} />
-            </div>
-
-            <div>
-              <h1 className="font-bold text-slate-900">
-                CampusCare AI
-              </h1>
-              <p className="text-xs text-slate-400">
-                Super Admin Portal
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => setMobileMenu(false)}
-            className="text-slate-500 lg:hidden"
-          >
-            <X size={21} />
-          </button>
+          <p className="mt-1 text-sm text-slate-500">
+            View and manage all registered college administrators.
+          </p>
         </div>
 
-        {/* Navigation */}
-        <div className="flex-1 overflow-y-auto px-4 py-6">
-          <p className="mb-4 px-3 text-xs font-bold uppercase tracking-wider text-slate-400">
-            Management
-          </p>
+        <button
+          onClick={() => navigateTo("/super-admin/add-admin")}
+          className="flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700"
+        >
+          <PlusCircle size={18} />
+          Add New Admin
+        </button>
+      </div>
 
-          <button
-            onClick={() => navigateTo("/super-admin")}
-            className={getNavClass("/super-admin")}
-          >
-            <LayoutDashboard size={19} />
-            Dashboard
-          </button>
+      {/* Statistics */}
+      <div className="mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          title="Total Admins"
+          value={loading ? "—" : admins.length}
+          color="indigo"
+        />
 
-          <button
-            onClick={() => navigateTo("/super-admin/add-college")}
-            className={getNavClass("/super-admin/add-college")}
-          >
-            <PlusCircle size={19} />
-            Add College
-          </button>
+        <StatCard
+          title="Active Admins"
+          value={loading ? "—" : activeCount}
+          color="emerald"
+        />
 
-          <button
-            onClick={() => navigateTo("/super-admin/colleges")}
-            className={getNavClass("/super-admin/colleges")}
-          >
-            <Building2 size={19} />
-            Colleges
-          </button>
+        <StatCard
+          title="Inactive Admins"
+          value={loading ? "—" : inactiveCount}
+          color="amber"
+        />
 
-          {/* Admin Management */}
-          <div className="mb-3 mt-7 px-3">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-400">
-              Admin Management
+        <StatCard
+          title="Suspended Admins"
+          value={loading ? "—" : suspendedCount}
+          color="red"
+        />
+      </div>
+
+      {/* Admin Table */}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+        {/* Table Header */}
+        <div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-bold text-slate-900">
+              All College Admins
+            </h2>
+
+            <p className="mt-1 text-xs text-slate-400">
+              {filteredAdmins.length} admin(s) found
             </p>
           </div>
 
-          <button
-            onClick={() => navigateTo("/super-admin/add-admin")}
-            className={getNavClass("/super-admin/add-admin")}
-          >
-            <PlusCircle size={19} />
-            Add Admin
-          </button>
+          <div className="flex w-full gap-2 sm:max-w-sm">
+            <div className="relative flex-1">
+              <Search
+                size={18}
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+              />
 
-          <button
-            onClick={() => setMobileMenu(false)}
-            className={getNavClass("/super-admin/admins")}
-          >
-            <Users size={19} />
-            Admins
-          </button>
-        </div>
-
-        {/* Logout */}
-        <div className="border-t border-slate-100 p-4">
-          <button
-            onClick={handleLogout}
-            className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-sm font-semibold text-red-600 transition hover:bg-red-50"
-          >
-            <LogOut size={19} />
-            Logout
-          </button>
-        </div>
-      </aside>
-
-      {/* Main Content */}
-      <div className="lg:pl-64">
-
-        {/* Topbar */}
-        <header className="sticky top-0 z-30 flex h-20 items-center justify-between border-b border-slate-200 bg-white/90 px-5 backdrop-blur-md sm:px-8">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setMobileMenu(true)}
-              className="text-slate-600 lg:hidden"
-            >
-              <Menu size={24} />
-            </button>
-
-            <div>
-              <h2 className="text-lg font-bold text-slate-900">
-                Admins
-              </h2>
-              <p className="hidden text-xs text-slate-400 sm:block">
-                Manage all registered college administrators
-              </p>
+              <input
+                type="text"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search admins..."
+                className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-50"
+              />
             </div>
-          </div>
 
-          <div className="flex items-center gap-3">
             <button
               onClick={fetchAdmins}
               disabled={loading}
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-50 disabled:opacity-50"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-50 disabled:opacity-50"
               title="Refresh"
             >
               <RefreshCw
@@ -461,251 +363,190 @@ export default function AdminsPage() {
                 className={loading ? "animate-spin" : ""}
               />
             </button>
-
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-100 font-bold text-indigo-700">
-              {admin?.name?.charAt(0)?.toUpperCase() || "S"}
-            </div>
           </div>
-        </header>
+        </div>
 
-        <main className="mx-auto max-w-7xl p-5 sm:p-8">
+        {/* Table Body */}
+        {loading ? (
+          <div className="flex min-h-72 flex-col items-center justify-center">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
 
-          {/* Page Heading */}
-          <div className="mb-7 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900">
-                Admin Management
-              </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                View and manage all registered college administrators.
-              </p>
+            <p className="mt-4 text-sm text-slate-400">
+              Loading admins...
+            </p>
+          </div>
+        ) : filteredAdmins.length === 0 ? (
+          <div className="flex min-h-72 flex-col items-center justify-center px-5 text-center">
+            <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
+              <Users size={30} />
             </div>
 
-            <button
-              onClick={() => navigateTo("/super-admin/add-admin")}
-              className="flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-3 text-sm font-semibold text-white shadow-lg shadow-indigo-200 transition hover:bg-indigo-700"
-            >
-              <PlusCircle size={18} />
-              Add New Admin
-            </button>
+            <h3 className="font-bold text-slate-800">
+              {search ? "No Admins Found" : "No Admins Registered"}
+            </h3>
+
+            <p className="mt-2 max-w-sm text-sm text-slate-400">
+              {search
+                ? "Try another search term."
+                : "Add your first college admin to get started."}
+            </p>
           </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1000px] text-left">
+              <thead className="bg-slate-50">
+                <tr className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                  <th className="px-6 py-4">Admin</th>
+                  <th className="px-6 py-4">College</th>
+                  <th className="px-6 py-4">Status</th>
+                  <th className="px-6 py-4">Email Verification</th>
+                  <th className="px-6 py-4 text-right">Actions</th>
+                </tr>
+              </thead>
 
-          {/* Statistics */}
-          <div className="mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <StatCard title="Total Admins" value={loading ? "—" : admins.length} color="indigo" />
-            <StatCard title="Active Admins" value={loading ? "—" : activeCount} color="emerald" />
-            <StatCard title="Inactive Admins" value={loading ? "—" : inactiveCount} color="amber" />
-            <StatCard title="Suspended Admins" value={loading ? "—" : suspendedCount} color="red" />
-          </div>
+              <tbody className="divide-y divide-slate-100">
+                {filteredAdmins.map((item) => (
+                  <tr
+                    key={item._id}
+                    className="transition hover:bg-slate-50/70"
+                  >
+                    {/* Admin */}
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 font-bold text-indigo-700">
+                          {item.name
+                            ?.split(" ")
+                            .slice(0, 2)
+                            .map((word) => word[0])
+                            .join("")
+                            .toUpperCase() || "AD"}
+                        </div>
 
-          {/* Admin Table */}
-          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+                        <div>
+                          <p className="font-semibold text-slate-800">
+                            {item.name || "N/A"}
+                          </p>
 
-            {/* Table Header */}
-            <div className="flex flex-col gap-4 border-b border-slate-100 p-5 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="font-bold text-slate-900">
-                  All College Admins
-                </h2>
+                          <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
+                            <Mail size={13} />
+                            {item.email || "N/A"}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
 
-                <p className="mt-1 text-xs text-slate-400">
-                  {filteredAdmins.length} admin(s) found
-                </p>
-              </div>
+                    {/* College */}
+                    <td className="px-6 py-4">
+                      <p className="font-medium text-slate-700">
+                        {item.collegeId?.name || "N/A"}
+                      </p>
 
-              <div className="relative w-full sm:max-w-xs">
-                <Search
-                  size={18}
-                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-                />
+                      <p className="mt-1 text-xs text-slate-400">
+                        Code: {item.collegeId?.code || "N/A"}
+                      </p>
+                    </td>
 
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search admins..."
-                  className="w-full rounded-xl border border-slate-200 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-indigo-500 focus:ring-4 focus:ring-indigo-50"
-                />
-              </div>
-            </div>
-
-            {/* Table Body */}
-            {loading ? (
-              <div className="flex min-h-72 flex-col items-center justify-center">
-                <div className="h-10 w-10 animate-spin rounded-full border-4 border-indigo-100 border-t-indigo-600" />
-                <p className="mt-4 text-sm text-slate-400">
-                  Loading admins...
-                </p>
-              </div>
-            ) : filteredAdmins.length === 0 ? (
-              <div className="flex min-h-72 flex-col items-center justify-center px-5 text-center">
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-                  <Users size={30} />
-                </div>
-
-                <h3 className="font-bold text-slate-800">
-                  {search ? "No Admins Found" : "No Admins Registered"}
-                </h3>
-
-                <p className="mt-2 max-w-sm text-sm text-slate-400">
-                  {search
-                    ? "Try another search term."
-                    : "Add your first college admin to get started."}
-                </p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[1000px] text-left">
-                  <thead className="bg-slate-50">
-                    <tr className="text-xs font-bold uppercase tracking-wider text-slate-400">
-                      <th className="px-6 py-4">Admin</th>
-                      <th className="px-6 py-4">College</th>
-                      <th className="px-6 py-4">Status</th>
-                      <th className="px-6 py-4">Email Verification</th>
-                      <th className="px-6 py-4 text-right">Actions</th>
-                    </tr>
-                  </thead>
-
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredAdmins.map((item) => (
-                      <tr
-                        key={item._id}
-                        className="transition hover:bg-slate-50/70"
+                    {/* Status */}
+                    <td className="px-6 py-4">
+                      <button
+                        onClick={() => handleStatusChange(item)}
+                        className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold transition hover:opacity-75 ${getStatusStyle(
+                          item.status
+                        )}`}
+                        title="Click to change status"
                       >
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-indigo-50 font-bold text-indigo-700">
-                              {item.name
-                                ?.split(" ")
-                                .slice(0, 2)
-                                .map((word) => word[0])
-                                .join("")
-                                .toUpperCase() || "AD"}
-                            </div>
+                        {formatStatus(item.status)}
+                        <ChevronDown size={13} />
+                      </button>
+                    </td>
 
-                            <div>
-                              <p className="font-semibold text-slate-800">
-                                {item.name || "N/A"}
-                              </p>
+                    {/* Email Verification */}
+                    <td className="px-6 py-4">
+                      <span
+                        className={`inline-flex rounded-full px-3 py-1.5 text-xs font-bold ${
+                          item.isEmailVerified
+                            ? "bg-emerald-50 text-emerald-700"
+                            : "bg-amber-50 text-amber-700"
+                        }`}
+                      >
+                        {item.isEmailVerified
+                          ? "Verified"
+                          : "Not Verified"}
+                      </span>
+                    </td>
 
-                              <p className="mt-1 flex items-center gap-1.5 text-xs text-slate-400">
-                                <Mail size={13} />
-                                {item.email || "N/A"}
-                              </p>
-                            </div>
-                          </div>
-                        </td>
+                    {/* Actions */}
+                    <td className="px-6 py-4">
+                      <div className="relative flex justify-end">
+                        <button
+                          onClick={() =>
+                            setOpenActionMenuId(
+                              openActionMenuId === item._id
+                                ? null
+                                : item._id
+                            )
+                          }
+                          className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100"
+                          title="More actions"
+                        >
+                          <MoreVertical size={19} />
+                        </button>
 
-                        <td className="px-6 py-4">
-                          <p className="font-medium text-slate-700">
-                            {item.collegeId?.name || "N/A"}
-                          </p>
+                        {openActionMenuId === item._id && (
+                          <div className="absolute right-0 top-10 z-30 w-40 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
 
-                          <p className="mt-1 text-xs text-slate-400">
-                            Code: {item.collegeId?.code || "N/A"}
-                          </p>
-                        </td>
-
-                        <td className="px-6 py-4">
-                          <button
-                            onClick={() => handleStatusChange(item)}
-                            className={`inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-xs font-bold transition hover:opacity-75 ${getStatusStyle(
-                              item.status
-                            )}`}
-                            title="Click to change status"
-                          >
-                            {formatStatus(item.status)}
-                            <ChevronDown size={13} />
-                          </button>
-                        </td>
-
-                        <td className="px-6 py-4">
-                          <span
-                            className={`inline-flex rounded-full px-3 py-1.5 text-xs font-bold ${
-                              item.isEmailVerified
-                                ? "bg-emerald-50 text-emerald-700"
-                                : "bg-amber-50 text-amber-700"
-                            }`}
-                          >
-                            {item.isEmailVerified
-                              ? "Verified"
-                              : "Not Verified"}
-                          </span>
-                        </td>
-
-                        <td className="px-6 py-4">
-                          <div className="relative flex justify-end">
                             <button
                               onClick={() =>
-                                setOpenActionMenuId(
-                                  openActionMenuId === item._id
-                                    ? null
-                                    : item._id
+                                navigateTo(
+                                  `/super-admin/admins/${item._id}`
                                 )
                               }
-                              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100"
-                              title="More actions"
+                              className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700"
                             >
-                              <MoreVertical size={19} />
+                              <Eye size={16} />
+                              View
                             </button>
 
-                            {openActionMenuId === item._id && (
-                              <div className="absolute right-0 top-10 z-30 w-40 overflow-hidden rounded-xl border border-slate-200 bg-white py-1 shadow-xl">
+                            <button
+                              onClick={() =>
+                                navigateTo(
+                                  `/super-admin/admins/${item._id}?edit=true`
+                                )
+                              }
+                              className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700"
+                            >
+                              <Pencil size={16} />
+                              Edit
+                            </button>
 
-                                <button
-                                  onClick={() =>
-                                    navigateTo(
-                                      `/super-admin/admins/${item._id}`
-                                    )
-                                  }
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700"
-                                >
-                                  <Eye size={16} />
-                                  View
-                                </button>
+                            <button
+                              onClick={() => handleDelete(item)}
+                              className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-red-600 transition hover:bg-red-50"
+                            >
+                              <Trash2 size={16} />
+                              Delete
+                            </button>
 
-                                <button
-                                  onClick={() =>
-                                    navigateTo(
-                                      `/super-admin/admins/${item._id}?edit=true`
-                                    )
-                                  }
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-slate-600 transition hover:bg-indigo-50 hover:text-indigo-700"
-                                >
-                                  <Pencil size={16} />
-                                  Edit
-                                </button>
-
-                                <button
-                                  onClick={() => handleDelete(item)}
-                                  className="flex w-full items-center gap-3 px-4 py-2.5 text-sm text-red-600 transition hover:bg-red-50"
-                                >
-                                  <Trash2 size={16} />
-                                  Delete
-                                </button>
-
-                              </div>
-                            )}
                           </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
 
-            {/* Table Footer */}
-            <div className="border-t border-slate-100 px-5 py-4 text-xs text-slate-400">
-              Showing {filteredAdmins.length} of {admins.length} admins
-            </div>
-          </section>
+        {/* Table Footer */}
+        <div className="border-t border-slate-100 px-5 py-4 text-xs text-slate-400">
+          Showing {filteredAdmins.length} of {admins.length} admins
+        </div>
+      </section>
 
-          <p className="mt-6 text-center text-xs text-slate-400">
-            © 2026 CampusCare AI. All rights reserved.
-          </p>
-        </main>
-      </div>
+      <p className="mt-6 text-center text-xs text-slate-400">
+        © 2026 CampusCare AI. All rights reserved.
+      </p>
     </div>
   );
 }

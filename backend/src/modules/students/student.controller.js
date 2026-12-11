@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import User from "../users/user.model.js";
 import Department from "../departments/department.model.js";
 import { hashPassword } from "../auth/password.utils.js";
+import { logAudit } from "../audit/audit.service.js";
 
 import {
   generateEmailOtp,
@@ -359,6 +360,20 @@ export const updateStudent = async (req, res) => {
 
     await student.save();
 
+    logAudit(req, {
+      action: "student.update",
+      targetType: "student",
+      targetId: student._id,
+      targetName: student.name,
+      description: `Student record updated${emailChanged ? " (email changed)" : ""}`,
+      metadata: {
+        name: name !== undefined,
+        email: emailChanged,
+        departmentId: departmentId !== undefined,
+        status: status !== undefined,
+      },
+    });
+
     // Send new OTP if email was changed
     let emailSent = null;
 
@@ -485,6 +500,17 @@ export const createStudent = async (req, res) => {
 
     const emailSent = await sendStudentVerificationOtp(student);
 
+    logAudit(req, {
+      action: "student.create",
+      targetType: "student",
+      targetId: student._id,
+      targetName: student.name,
+      description: "Student account created",
+      metadata: {
+        departmentId: validatedDepartmentId || null,
+      },
+    });
+
     return res.status(201).json({
       success: true,
       message: emailSent
@@ -548,6 +574,15 @@ export const deleteStudent = async (req, res) => {
     student.isDeleted = true;
     await student.save();
 
+    logAudit(req, {
+      action: "student.delete",
+      targetType: "student",
+      targetId: student._id,
+      targetName: student.name,
+      description: "Student soft deleted",
+      metadata: { softDelete: true },
+    });
+
     return res.status(200).json({
       success: true,
       message: "Student deleted successfully.",
@@ -558,6 +593,401 @@ export const deleteStudent = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Internal server error.",
+    });
+  }
+};
+
+
+// College Admin - Get All Faculty
+export const getAllFaculty = async (req, res) => {
+  try {
+    const {
+      search = "",
+      department = "",
+      status = "",
+      page = 1,
+      limit = 10,
+    } = req.query;
+
+    const collegeId = req.tenantId;
+
+    const currentPage = Number(page);
+    const pageLimit = Number(limit);
+
+    if (
+      !Number.isInteger(currentPage) ||
+      !Number.isInteger(pageLimit) ||
+      currentPage < 1 ||
+      pageLimit < 1
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid pagination parameters.",
+      });
+    }
+
+    const baseFilter = {
+      collegeId,
+      role: "faculty",
+      isDeleted: false,
+    };
+
+    const filter = { ...baseFilter };
+
+    if (search.trim()) {
+      const escapedSearch = search
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+      filter.$or = [
+        { name: { $regex: escapedSearch, $options: "i" } },
+        { email: { $regex: escapedSearch, $options: "i" } },
+      ];
+    }
+
+    if (department.trim()) {
+      if (!mongoose.Types.ObjectId.isValid(department)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid department ID.",
+        });
+      }
+
+      filter.departmentId = department;
+    }
+
+    if (status.trim()) {
+      if (!["active", "inactive", "suspended"].includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid faculty status.",
+        });
+      }
+
+      filter.status = status;
+    }
+
+    const [
+      totalFaculty,
+      activeFaculty,
+      inactiveFaculty,
+      suspendedFaculty,
+      totalFiltered,
+    ] = await Promise.all([
+      User.countDocuments(baseFilter),
+      User.countDocuments({ ...baseFilter, status: "active" }),
+      User.countDocuments({ ...baseFilter, status: "inactive" }),
+      User.countDocuments({ ...baseFilter, status: "suspended" }),
+      User.countDocuments(filter),
+    ]);
+
+    const faculty = await User.find(filter)
+      .select("name email departmentId status createdAt")
+      .populate("departmentId", "name code")
+      .sort({ createdAt: -1 })
+      .skip((currentPage - 1) * Math.min(pageLimit, 100))
+      .limit(Math.min(pageLimit, 100))
+      .lean();
+
+    const safeLimit = Math.min(pageLimit, 100);
+
+    return res.status(200).json({
+      success: true,
+      faculty,
+      stats: {
+        totalFaculty,
+        activeFaculty,
+        inactiveFaculty,
+        suspendedFaculty,
+      },
+      pagination: {
+        totalFaculty: totalFiltered,
+        totalPages: Math.ceil(totalFiltered / safeLimit),
+        currentPage,
+        limit: safeLimit,
+      },
+    });
+  } catch (error) {
+    console.error("Get Faculty Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch faculty.",
+    });
+  }
+};
+
+// College Admin - Create Faculty
+export const createFaculty = async (req, res) => {
+  try {
+    const { name, email, password, departmentId } = req.body;
+
+    if (
+      typeof name !== "string" ||
+      !name.trim() ||
+      typeof email !== "string" ||
+      !email.trim() ||
+      typeof password !== "string" ||
+      password.length < 8 ||
+      typeof departmentId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(departmentId)
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid name, email, password and department are required.",
+      });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide a valid email address.",
+      });
+    }
+
+    const department = await Department.findOne({
+      _id: departmentId,
+      collegeId: req.tenantId,
+      status: "active",
+    });
+
+    if (!department) {
+      return res.status(404).json({
+        success: false,
+        message: "Active department not found in your college.",
+      });
+    }
+
+    const existingUser = await User.findOne({
+      email: normalizedEmail,
+    });
+
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "Email is already registered.",
+      });
+    }
+
+    const passwordHash = await hashPassword(password);
+
+    const faculty = await User.create({
+      name: name.trim(),
+      email: normalizedEmail,
+      passwordHash,
+      role: "faculty",
+      collegeId: req.tenantId,
+      departmentId: department._id,
+      status: "active",
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "Faculty created successfully.",
+      faculty: {
+        id: faculty._id,
+        name: faculty.name,
+        email: faculty.email,
+        role: faculty.role,
+        departmentId: faculty.departmentId,
+        status: faculty.status,
+      },
+    });
+  } catch (error) {
+    console.error("Create Faculty Error:", error);
+
+    if (error.code === 11000) {
+      return res.status(409).json({
+        success: false,
+        message: "Email is already registered.",
+      });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to create faculty.",
+    });
+  }
+};
+
+// College Admin - Update Faculty
+export const updateFaculty = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, email, departmentId, status } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid faculty ID.",
+      });
+    }
+
+    const faculty = await User.findOne({
+      _id: id,
+      collegeId: req.tenantId,
+      role: "faculty",
+      isDeleted: false,
+    });
+
+    if (!faculty) {
+      return res.status(404).json({
+        success: false,
+        message: "Faculty not found.",
+      });
+    }
+
+    if (name !== undefined) {
+      if (typeof name !== "string" || !name.trim()) {
+        return res.status(400).json({
+          success: false,
+          message: "Valid faculty name is required.",
+        });
+      }
+
+      faculty.name = name.trim();
+    }
+
+    if (email !== undefined) {
+      if (
+        typeof email !== "string" ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Please provide a valid email address.",
+        });
+      }
+
+      const normalizedEmail = email.trim().toLowerCase();
+
+      const existingUser = await User.findOne({
+        email: normalizedEmail,
+        _id: { $ne: id },
+      });
+
+      if (existingUser) {
+        return res.status(409).json({
+          success: false,
+          message: "Email is already registered.",
+        });
+      }
+
+      faculty.email = normalizedEmail;
+    }
+
+    if (departmentId !== undefined) {
+      if (
+        typeof departmentId !== "string" ||
+        !mongoose.Types.ObjectId.isValid(departmentId)
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid department ID.",
+        });
+      }
+
+      const department = await Department.findOne({
+        _id: departmentId,
+        collegeId: req.tenantId,
+        status: "active",
+      });
+
+      if (!department) {
+        return res.status(404).json({
+          success: false,
+          message: "Active department not found.",
+        });
+      }
+
+      faculty.departmentId = department._id;
+    }
+
+    if (status !== undefined) {
+      if (!["active", "inactive", "suspended"].includes(status)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid faculty status.",
+        });
+      }
+
+      faculty.status = status;
+    }
+
+    await faculty.save();
+
+    const updatedFaculty = await User.findById(faculty._id)
+      .select("name email departmentId status createdAt")
+      .populate("departmentId", "name code");
+
+    return res.status(200).json({
+      success: true,
+      message: "Faculty updated successfully.",
+      faculty: updatedFaculty,
+    });
+  } catch (error) {
+    console.error("Update Faculty Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update faculty.",
+    });
+  }
+};
+
+// College Admin - Update Faculty Status
+export const updateFacultyStatus = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status } = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid faculty ID.",
+      });
+    }
+
+    if (!["active", "inactive", "suspended"].includes(status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid faculty status.",
+      });
+    }
+
+    const faculty = await User.findOneAndUpdate(
+      {
+        _id: id,
+        collegeId: req.tenantId,
+        role: "faculty",
+        isDeleted: false,
+      },
+      { $set: { status } },
+      { new: true, runValidators: true }
+    )
+      .select("name email departmentId status")
+      .populate("departmentId", "name code");
+
+    if (!faculty) {
+      return res.status(404).json({
+        success: false,
+        message: "Faculty not found.",
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Faculty status updated successfully.",
+      faculty,
+    });
+  } catch (error) {
+    console.error("Update Faculty Status Error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to update faculty status.",
     });
   }
 };
